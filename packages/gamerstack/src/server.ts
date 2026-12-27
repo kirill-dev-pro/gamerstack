@@ -14,6 +14,7 @@ import { GameHost } from './host.ts'
 import { LibsqlStore } from './libsql-store.ts'
 import { CLOSE } from './protocol.ts'
 import { Records } from './records.ts'
+import { startTelemetry, type TelemetryConfig } from './telemetry.ts'
 import { startWatchdog } from './watchdog.ts'
 
 export type ServeOptions = {
@@ -35,6 +36,8 @@ export type ServeOptions = {
   network?: { lagMs: number; jitterMs: number }
   limits?: Partial<HostLimits>
   watchdog?: boolean
+  /** Where Bunderhost takes reports. */
+  telemetry?: Omit<TelemetryConfig, 'release'>
   onError?: (error: unknown, where: string) => void
 }
 
@@ -61,6 +64,8 @@ export type GameServer = {
   readonly url: URL
   readonly port: number
   status(): GameStatus
+  /** Logs an error and reports it, as errors in the game's handlers are. */
+  report(error: unknown, where: string): void
   /** Takes no new players and stops when the last match ends, or after `ms`. */
   drain(ms: number): Promise<void>
   stop(): Promise<void>
@@ -86,10 +91,12 @@ export async function serveGame(
   const production = process.env.NODE_ENV === 'production'
   const secret = options.secret ?? (await defaultSecret(production))
   const release = options.release ?? 'dev'
-  const report =
-    options.onError ??
-    ((error: unknown, where: string) =>
-      console.error(`[gamerstack] error in ${where}:`, error))
+  let telemetry: ReturnType<typeof startTelemetry> | null = null
+  const report = (error: unknown, where: string) => {
+    if (options.onError) options.onError(error, where)
+    else console.error(`[gamerstack] error in ${where}:`, error)
+    telemetry?.capture(error, where)
+  }
 
   const records = await openRecords(game, options, production, report)
   const host = new GameHost({
@@ -100,6 +107,8 @@ export async function serveGame(
     ...(options.limits ? { limits: options.limits } : {}),
     onError: report,
   })
+  if (options.telemetry)
+    telemetry = startTelemetry({ ...options.telemetry, release }, host)
   const watchdog =
     (options.watchdog ?? production)
       ? await startWatchdog(Object.keys(game.rooms))
@@ -243,6 +252,7 @@ export async function serveGame(
     (stopped ??= (async () => {
       host.closeAll('shutdown')
       await records?.close()
+      await telemetry?.stop()
       watchdog?.stop()
       await server.stop(true)
     })())
@@ -251,6 +261,7 @@ export async function serveGame(
     url: new URL(`http://localhost:${server.port}`),
     port: server.port!,
     status,
+    report,
     async drain(ms) {
       const empty = new Promise<void>((done) => {
         host.onDrained = done

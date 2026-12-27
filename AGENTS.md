@@ -17,6 +17,10 @@ and its milestones are in the Bunderhost repository,
 - `server.ts` — Bun.serve around the host. `cli.ts` around that.
 - `patch.ts`, `interpolation.ts`, `protocol.ts`, `client.ts` — run in browsers:
   no Bun or Node APIs, no runtime import of server files.
+- `blueprint.ts` — the contract the host reads; Bunderhost parses it with its own
+  copy of the schema (`src/blueprint/game.ts` there).
+- `telemetry.ts` — reports to Bunderhost. Metric names are a closed list there: a
+  new one has to be deployed there first.
 - `records.ts`, `libsql-store.ts` — saves and leaderboards.
 
 ## Rules

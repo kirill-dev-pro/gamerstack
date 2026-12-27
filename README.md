@@ -69,7 +69,7 @@ await client.leaderboard('steps')
 
 ```sh
 gamerstack dev               # live reload; add --lag 120 --jitter 30 for a bad network
-gamerstack build             # the client, into dist/client
+gamerstack build             # the client, into dist/client, and gamerstack.blueprint.yaml
 gamerstack start             # serve the built game on PORT
 gamerstack bots --rooms 10   # fill a server with src/bots.ts and measure it
 ```
@@ -137,14 +137,19 @@ and `Date.now()`.
 
 ## Production
 
-| Variable                              |                                                                 |
-| ------------------------------------- | --------------------------------------------------------------- |
-| `GAMERSTACK_SECRET`                   | Required. Signs guest identities; a new one makes everyone new. |
-| `DATABASE_URL`, `DATABASE_AUTH_TOKEN` | Required if the game saves anything.                            |
-| `PORT`                                | Default 3000.                                                   |
-| `GAMERSTACK_RELEASE`                  | Names this version in reconnect addresses.                      |
-| `GAMERSTACK_STATUS_TOKEN`             | Opens `/_gamer/status` to `Authorization: Bearer`.              |
-| `GAMERSTACK_DRAIN_SECONDS`            | How long matches may finish after `SIGTERM`. Default 1800.      |
+On [Bunderhost](https://bunderhost.kcrz.dev), commit `gamerstack.blueprint.yaml`
+and deploy: the variables below are set for you. Anywhere else, set them
+yourself.
+
+| Variable                              |                                                                  |
+| ------------------------------------- | ---------------------------------------------------------------- |
+| `GAMERSTACK_SECRET`                   | Required. Signs guest identities; a new one makes everyone new.  |
+| `DATABASE_URL`, `DATABASE_AUTH_TOKEN` | Required if the game saves anything.                             |
+| `PORT`                                | Default 3000.                                                    |
+| `GAMERSTACK_RELEASE`                  | Names this version in reconnect addresses.                       |
+| `GAMERSTACK_STATUS_TOKEN`             | Opens `/_gamer/status` to `Authorization: Bearer`.               |
+| `BUNDERHOST_TELEMETRY_URL`, `_TOKEN`  | Set by Bunderhost. Errors, players and tick timing are reported. |
+| `GAMERSTACK_DRAIN_SECONDS`            | How long matches may finish after `SIGTERM`. Default 1800.       |
 
 `GET /api/health` answers when the server is up. If a tick never ends, a
 watchdog kills the process after 10 seconds, so run it under something that

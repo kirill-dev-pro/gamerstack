@@ -45,6 +45,10 @@
     "./bots": {
       "types": "./dist/bots.d.ts",
       "default": "./dist/bots.js"
+    },
+    "./blueprint": {
+      "types": "./dist/blueprint.d.ts",
+      "default": "./dist/blueprint.js"
     }
   },
   "scripts": {

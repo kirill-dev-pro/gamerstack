@@ -119,6 +119,22 @@ export class GameHost {
     return { rooms: this.#rooms.size, players }
   }
 
+  /** Rooms and players by kind of room, the kinds nobody plays included. */
+  census(): Map<string, { rooms: number; players: number }> {
+    const census = new Map(
+      Object.keys(this.options.game.rooms).map((type) => [
+        type,
+        { rooms: 0, players: 0 },
+      ]),
+    )
+    for (const { instance } of this.#rooms.values()) {
+      const entry = census.get(instance.type)!
+      entry.rooms++
+      entry.players += instance.size
+    }
+    return census
+  }
+
   /** One connection. Every message it receives goes to `message`. */
   connect(connection: Connection): Session {
     return new Session(this, connection)

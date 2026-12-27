@@ -6,13 +6,15 @@ import { parseArgs } from 'node:util'
 
 import type { Game } from './game.ts'
 
+import { BLUEPRINT_FILE, gameBlueprint, renderBlueprint } from './blueprint.ts'
 import { runBots } from './bots.ts'
 import { serveGame } from './server.ts'
 
 const HELP = `gamerstack <command>
 
   dev      Run the game with live reload: --port 5173, --lag 120, --jitter 30 (ms)
-  build    Build the client into dist/client
+  build    Build the client into dist/client and write gamerstack.blueprint.yaml
+  blueprint [--check]  Write the file the host reads, or say whether it is current
   start    Serve the built game on PORT (default 3000)
   bots     Fill a server with bots: --url, --room, --rooms 10, --players 16, --seconds 30
 
@@ -52,6 +54,7 @@ const { values, positionals } = parseArgs({
     players: { type: 'string', default: '16' },
     seconds: { type: 'string', default: '30' },
     json: { type: 'boolean', default: false },
+    check: { type: 'boolean', default: false },
     help: { type: 'boolean', short: 'h', default: false },
   },
 })
@@ -62,6 +65,23 @@ function number(
   const value = Number(values[name])
   if (!Number.isFinite(value) || value < 0) fail(`--${name} must be a number`)
   return value
+}
+
+async function packageVersion(): Promise<string> {
+  const manifest = Bun.file(new URL('../package.json', import.meta.url))
+  return ((await manifest.json()) as { version: string }).version
+}
+
+async function blueprint(check: boolean): Promise<void> {
+  const text = renderBlueprint(
+    gameBlueprint(await loadGame(values.game), await packageVersion()),
+  )
+  const file = Bun.file(BLUEPRINT_FILE)
+  const current = (await file.exists()) ? await file.text() : null
+  if (current === text) return
+  if (check) fail(`${BLUEPRINT_FILE} is out of date: run gamerstack blueprint`)
+  await Bun.write(file, text)
+  console.log(`[gamerstack] wrote ${BLUEPRINT_FILE}: commit it`)
 }
 
 /** The game server alone: production, or the child process of `dev`. */
@@ -88,10 +108,22 @@ async function serve(development: boolean): Promise<void> {
           },
         }
       : {}),
+    ...(env.BUNDERHOST_TELEMETRY_URL && env.BUNDERHOST_TELEMETRY_TOKEN
+      ? {
+          telemetry: {
+            url: env.BUNDERHOST_TELEMETRY_URL,
+            token: env.BUNDERHOST_TELEMETRY_TOKEN,
+            version: await packageVersion(),
+            ...(env.GAMERSTACK_REVISION
+              ? { revision: env.GAMERSTACK_REVISION }
+              : {}),
+          },
+        }
+      : {}),
   })
   // A mistake in a timer or a promise of the game must not end every match.
   for (const event of ['uncaughtException', 'unhandledRejection'] as const)
-    process.on(event, (error) => console.error(`[gamerstack] ${event}:`, error))
+    process.on(event, (error) => server.report(error, event))
   const drainMs = development
     ? 0
     : Number(env.GAMERSTACK_DRAIN_SECONDS ?? 1_800) * 1_000
@@ -141,8 +173,8 @@ async function dev(): Promise<void> {
 }
 
 async function build(): Promise<void> {
-  // Reports a broken game now, not when it starts on the server.
-  await loadGame(values.game)
+  // Also reports a broken game now, not when it starts on the server.
+  await blueprint(false)
   const vite = await import('vite')
   await vite.build({ build: { outDir: 'dist/client', emptyOutDir: true } })
 }
@@ -177,6 +209,9 @@ else if (command === 'serve-dev') await serve(true)
 else if (command === 'start') await serve(false)
 else if (command === 'build') {
   await build()
+  process.exit(0)
+} else if (command === 'blueprint') {
+  await blueprint(values.check)
   process.exit(0)
 } else if (command === 'bots') await bots()
 else fail(`unknown command "${command}"\n\n${HELP}`)
