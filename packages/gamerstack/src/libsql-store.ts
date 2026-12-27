@@ -51,6 +51,13 @@ export class LibsqlStore implements Store {
     // Loaded here, so a game that saves nothing does not load it at all.
     const { createClient } = await import('@libsql/client')
     const client = createClient(options)
+    // A local file is written on the game's own thread. Without this every
+    // write waits for the disk, which held up ticks for tens of milliseconds
+    // on a VPS. A power cut can lose the last writes; the file stays intact.
+    if (options.url.startsWith('file:')) {
+      await client.execute('PRAGMA journal_mode = WAL')
+      await client.execute('PRAGMA synchronous = NORMAL')
+    }
     await client.batch(TABLES, 'write')
     await client.execute({
       sql: 'DELETE FROM gamer_flushes WHERE at < ?',
