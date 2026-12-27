@@ -23,6 +23,9 @@ and its milestones are in the Bunderhost repository,
   new one has to be deployed there first.
 - `records.ts`, `libsql-store.ts` — saves and leaderboards.
 
+`Dockerfile.bunderhost` deploys `examples/tanks` on Bunderhost from this
+repository: a push to main is a deploy of the demo.
+
 ## Rules
 
 - Nothing in a tick may wait: no `await`, no database, no file.
