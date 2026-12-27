@@ -76,7 +76,7 @@ function world(limits: Partial<HostLimits> = {}) {
             | undefined,
         session: host.connect({
           send(json): boolean {
-            received.push(JSON.parse(json) as ServerMessage)
+            received.push(...([JSON.parse(json)].flat() as ServerMessage[]))
             return client.reads
           },
           close(_, reason) {
@@ -286,4 +286,39 @@ test('names are one short line', async () => {
   expect(player!.name.length).toBeLessThanOrEqual(24)
   const other = await client({ name: ' \u200b ' })
   expect(other.find('players')!.players[1]!.name).toMatch(/^Guest /)
+})
+
+test('the events of a tick travel with its state in one message', async () => {
+  const noisy = room({
+    maxPlayers: 1,
+    tickRate: 30,
+    sendRate: 10,
+    input: v.object({}),
+    state: () => ({ n: 0 }),
+    tick({ state, room }) {
+      state.n++
+      room.send('all', 'tick', state.n)
+    },
+  })
+  const frames: ServerMessage[][] = []
+  const { RoomInstance } = await import('./room-instance.ts')
+  const instance = new RoomInstance({
+    id: 'r',
+    type: 'noisy',
+    definition: noisy,
+    seed: 1,
+    elapsed: () => 0,
+    sink: {
+      send: (_, json) => frames.push([JSON.parse(json)].flat()) > 0,
+      ended() {},
+      error() {},
+    },
+  })
+  instance.join({ id: 'a', name: 'A' }, null as never)
+  frames.length = 0
+  for (let i = 0; i < 6; i++) instance.step()
+  expect(frames.map((frame) => frame.map((m) => m.t))).toEqual([
+    ['e', 'e', 'e', 'd'],
+    ['e', 'e', 'e', 'd'],
+  ])
 })

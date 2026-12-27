@@ -8,6 +8,7 @@ import type {
   Hello,
   PlayerInfo,
   RefusalCode,
+  ServerFrame,
   ServerMessage,
 } from './protocol.ts'
 import type { ScoreRow } from './records.ts'
@@ -288,11 +289,12 @@ class LiveMatch {
       }
       socket.onmessage = ({ data }) => {
         if (this.#socket !== socket) return
-        const message = JSON.parse(String(data)) as ServerMessage
-        if (message.t === 'refused')
-          return reject(new JoinError(message.code, message.message))
-        this.#receive(message)
-        if (message.t === 'f' && !settled) {
+        const frame = JSON.parse(String(data)) as ServerFrame
+        for (const message of Array.isArray(frame) ? frame : [frame]) {
+          if (message.t === 'refused')
+            return reject(new JoinError(message.code, message.message))
+          this.#receive(message)
+          if (message.t !== 'f' || settled) continue
           settled = true
           clearTimeout(timer)
           this.connected = true

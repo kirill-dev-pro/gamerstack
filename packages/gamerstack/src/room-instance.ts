@@ -28,10 +28,14 @@ type Entry = {
   sync: 'full' | 'patch' | 'paused'
   /** With `view`: what this player was sent last. */
   sent: object | null
+  /** Messages waiting to leave together in one frame. */
+  outbox: string[]
 }
 
 const MAX_QUEUED_INPUTS = 240
 const MAX_FAILED_TICKS = 3
+/** Events kept for a client that is not reading. */
+const MAX_WAITING = 20
 const DEFAULT_SEND_RATE = 20
 
 /** mulberry32: small, fast and the same everywhere. */
@@ -52,6 +56,7 @@ export class RoomInstance {
   readonly code: string | null
   readonly definition: AnyRoom
   readonly state: object
+  readonly hidden: unknown
   locked = false
   #sink: RoomSink
   #entries = new Map<string, Entry>()
@@ -90,6 +95,7 @@ export class RoomInstance {
     )
     this.state = options.definition.state() as object
     cloneState(this.state)
+    this.hidden = options.definition.hidden?.()
 
     const players = () => this.players
     const tick = () => this.#tick
@@ -152,12 +158,14 @@ export class RoomInstance {
       inputs: [],
       sync: 'full',
       sent: null,
+      outbox: [],
     }
     this.#entries.set(who.id, entry)
     this.#records.set(entry.player, records)
     this.#handle('onJoin', { player: entry.player })
     this.#sendPlayers()
     this.#flush()
+    this.#deliver()
     this.#settle()
     return entry.player
   }
@@ -170,6 +178,7 @@ export class RoomInstance {
     this.#handle('onLeave', { player: entry.player })
     this.#sendPlayers()
     if (!this.definition.tickRate) this.#flush()
+    this.#deliver()
     this.#settle()
   }
 
@@ -178,8 +187,10 @@ export class RoomInstance {
     if (!entry) return
     entry.player.connected = connected
     entry.sync = connected ? 'full' : 'paused'
+    entry.outbox = []
     this.#sendPlayers()
     if (connected) this.#flush()
+    this.#deliver()
   }
 
   /** The client read everything it was sent: start again from a snapshot. */
@@ -187,7 +198,9 @@ export class RoomInstance {
     const entry = this.#entries.get(playerId)
     if (entry?.sync !== 'paused' || !entry.player.connected) return
     entry.sync = 'full'
-    if (!this.definition.tickRate) this.#flush()
+    if (this.definition.tickRate) return
+    this.#flush()
+    this.#deliver()
   }
 
   /** False when the input does not match the schema or the queue is full. */
@@ -205,6 +218,7 @@ export class RoomInstance {
     }
     this.#handle('onInput', { player: entry.player, input: result.value })
     this.#flush()
+    this.#deliver()
     this.#settle()
     return true
   }
@@ -224,7 +238,11 @@ export class RoomInstance {
     }
     if (tick) ok = this.#handle('tick', { dt: 1 / tickRate })
     const slot = (n: number) => Math.floor((n * this.#sendRate) / tickRate)
-    if (slot(this.#tick) > slot(this.#tick - 1)) ok = this.#flush() && ok
+    // Events wait for the state they belong to: one frame instead of many.
+    if (slot(this.#tick) > slot(this.#tick - 1)) {
+      ok = this.#flush() && ok
+      this.#deliver()
+    }
     this.#failedTicks = ok ? 0 : this.#failedTicks + 1
     if (this.#failedTicks >= MAX_FAILED_TICKS) this.close('error')
     this.#settle()
@@ -235,14 +253,13 @@ export class RoomInstance {
     // The last state, so the client can show the final score.
     if (reason === 'ended') this.#flush()
     this.#ended = reason
-    this.#broadcast(
-      JSON.stringify({ t: 'end', reason } satisfies ServerMessage),
-    )
+    this.broadcast({ t: 'end', reason })
     this.#sink.ended(reason)
   }
 
   broadcast(message: ServerMessage): void {
     this.#broadcast(JSON.stringify(message))
+    this.#deliver()
   }
 
   #recordsOf(player: Player): PlayerRecords {
@@ -265,6 +282,7 @@ export class RoomInstance {
     try {
       this.definition[name]?.({
         state: this.state,
+        hidden: this.hidden,
         room: this.#room,
         ...extra,
       } as never)
@@ -299,7 +317,7 @@ export class RoomInstance {
     let changes: string | undefined
     for (const entry of this.#entries.values()) {
       if (entry.sync === 'full')
-        this.#deliver(
+        this.#sync(
           entry,
           (full ??= JSON.stringify({
             t: 'f',
@@ -308,7 +326,7 @@ export class RoomInstance {
           } satisfies ServerMessage)),
         )
       else if (entry.sync === 'patch' && patch)
-        this.#deliver(
+        this.#sync(
           entry,
           (changes ??= JSON.stringify({
             t: 'd',
@@ -325,12 +343,13 @@ export class RoomInstance {
       if (entry.sync === 'paused') continue
       const view = this.definition.view!({
         state: this.state,
+        hidden: this.hidden,
         room: this.#room,
         player: entry.player,
       })
       if (entry.sync === 'full' || !entry.sent) {
         entry.sent = cloneState(view, 'view')
-        this.#deliver(
+        this.#sync(
           entry,
           JSON.stringify({ t: 'f', g, s: entry.sent } satisfies ServerMessage),
         )
@@ -338,16 +357,30 @@ export class RoomInstance {
       }
       const patch = advance(entry.sent, view, 'view')
       if (patch)
-        this.#deliver(
+        this.#sync(
           entry,
           JSON.stringify({ t: 'd', g, p: patch } satisfies ServerMessage),
         )
     }
   }
 
-  #deliver(entry: Entry, json: string): void {
+  #sync(entry: Entry, json: string): void {
     entry.sync = 'patch'
-    if (!this.#sink.send(entry.player.id, json)) entry.sync = 'paused'
+    entry.outbox.push(json)
+  }
+
+  /** Sends what has gathered: one message as it is, several as an array. */
+  #deliver(): void {
+    for (const entry of this.#entries.values()) {
+      const { outbox, player } = entry
+      if (outbox.length === 0) continue
+      // Waits until the client has read what it has, unless this is the end.
+      if (entry.sync === 'paused' && player.connected && !this.ended) continue
+      entry.outbox = []
+      if (!player.connected) continue
+      const json = outbox.length === 1 ? outbox[0]! : `[${outbox.join(',')}]`
+      if (!this.#sink.send(player.id, json)) entry.sync = 'paused'
+    }
   }
 
   #event(to: Player | 'all', event: string, data: unknown): void {
@@ -358,8 +391,7 @@ export class RoomInstance {
       ...(data === undefined ? {} : { d: data }),
     } satisfies ServerMessage)
     if (to === 'all') this.#broadcast(json)
-    else if (this.#entries.get(to.id)?.player.connected)
-      this.#sink.send(to.id, json)
+    else this.#queue(this.#entries.get(to.id), json)
   }
 
   #sendPlayers(): void {
@@ -367,11 +399,19 @@ export class RoomInstance {
     const players: PlayerInfo[] = this.players.map(
       ({ id, name, connected }) => ({ id, name, connected }),
     )
-    this.broadcast({ t: 'players', players })
+    this.#broadcast(
+      JSON.stringify({ t: 'players', players } satisfies ServerMessage),
+    )
+  }
+
+  #queue(entry: Entry | undefined, json: string): void {
+    if (!entry?.player.connected) return
+    // A client that does not read misses events; its state comes later whole.
+    if (entry.sync === 'paused' && entry.outbox.length >= MAX_WAITING) return
+    entry.outbox.push(json)
   }
 
   #broadcast(json: string): void {
-    for (const { player } of this.#entries.values())
-      if (player.connected) this.#sink.send(player.id, json)
+    for (const entry of this.#entries.values()) this.#queue(entry, json)
   }
 }

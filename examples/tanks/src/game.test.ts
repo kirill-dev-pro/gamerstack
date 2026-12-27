@@ -56,7 +56,7 @@ test('nobody ends up inside a wall, and shots do not pile up', () => {
       expect(hitsWall(x, y, TANK.radius - 0.02)).toBe(false)
   }
   expect(Object.keys(game.state.shots).length).toBeLessThan(80)
-  expect(Object.keys(game.state.hidden.flights).sort()).toEqual(
+  expect(Object.keys(game.hidden.flights).sort()).toEqual(
     Object.keys(game.state.shots).sort(),
   )
 })

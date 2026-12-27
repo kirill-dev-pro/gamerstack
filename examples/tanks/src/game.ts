@@ -24,7 +24,6 @@ export type Tank = {
 }
 type Shot = { x: number; y: number; owner: string }
 
-/** Known to the server only: what the browser does not need to draw. */
 type Control = { dx: number; dy: number; fire: boolean; reload: number }
 type Flight = { vx: number; vy: number; left: number }
 
@@ -52,15 +51,7 @@ function spawn(tank: Tank, random: () => number): void {
   tank.respawn = 0
 }
 
-type State = {
-  tanks: Record<string, Tank>
-  shots: Record<string, Shot>
-  hidden: {
-    controls: Record<string, Control>
-    flights: Record<string, Flight>
-    nextShot: number
-  }
-}
+type State = { tanks: Record<string, Tank>; shots: Record<string, Shot> }
 
 function hit(state: State, room: Room, victimId: string, ownerId: string) {
   const victim = state.tanks[victimId]!
@@ -101,15 +92,14 @@ export const arena = room({
     'shots.*.x': 'linear',
     'shots.*.y': 'linear',
   },
-  state: (): State => ({
-    tanks: {},
-    shots: {},
-    hidden: { controls: {}, flights: {}, nextShot: 1 },
+  state: (): State => ({ tanks: {}, shots: {} }),
+  hidden: () => ({
+    controls: {} as Record<string, Control>,
+    flights: {} as Record<string, Flight>,
+    nextShot: 1,
   }),
-  // The same for everyone, but without what only the server needs.
-  view: ({ state }) => ({ tanks: state.tanks, shots: state.shots }),
 
-  onJoin({ state, player, room }) {
+  onJoin({ state, hidden, player, room }) {
     const used = new Set(Object.values(state.tanks).map((tank) => tank.color))
     let color = 0
     while (used.has(color)) color++
@@ -126,26 +116,26 @@ export const arena = room({
     }
     spawn(tank, room.random)
     state.tanks[player.id] = tank
-    state.hidden.controls[player.id] = { dx: 0, dy: 0, fire: false, reload: 0 }
+    hidden.controls[player.id] = { dx: 0, dy: 0, fire: false, reload: 0 }
     const own = room.load(profile, player)
     room.save(profile, player, { ...own, matches: own.matches + 1 })
   },
 
-  onLeave({ state, player }) {
+  onLeave({ state, hidden, player }) {
     delete state.tanks[player.id]
-    delete state.hidden.controls[player.id]
+    delete hidden.controls[player.id]
   },
 
-  onInput({ state, player, input }) {
-    const control = state.hidden.controls[player.id]!
+  onInput({ state, hidden, player, input }) {
+    const control = hidden.controls[player.id]!
     control.dx = input.dx
     control.dy = input.dy
     control.fire = input.fire
     state.tanks[player.id]!.aim = round(input.aim)
   },
 
-  tick({ state, room, dt }) {
-    const { controls, flights } = state.hidden
+  tick({ state, hidden, room, dt }) {
+    const { controls, flights } = hidden
     for (const player of room.players) {
       const tank = state.tanks[player.id]!
       const control = controls[player.id]!
@@ -168,7 +158,7 @@ export const arena = room({
       }
       if (control.fire && player.connected && control.reload === 0) {
         control.reload = RELOAD
-        const id = String(state.hidden.nextShot++)
+        const id = String(hidden.nextShot++)
         const vx = Math.cos(tank.aim) * SHOT.speed
         const vy = Math.sin(tank.aim) * SHOT.speed
         const reach = (TANK.radius + 6) / SHOT.speed

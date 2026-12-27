@@ -128,3 +128,20 @@ test('mistakes in a declaration are named', () => {
   expect(() => gamerstack({ rooms: {} })).toThrow('at least one room')
   expect(() => gamerstack({ rooms: { 'a b': room(base) } })).toThrow('"a b"')
 })
+
+test('hidden data is there for handlers and is not sent', () => {
+  const secret = room({
+    maxPlayers: 1,
+    input: v.object({ guess: v.number() }),
+    state: () => ({ found: false }),
+    hidden: () => ({ number: 7 }),
+    onInput({ state, hidden, input }) {
+      state.found = input.guess === hidden.number
+    },
+  })
+  const game = testRoom(secret)
+  const anna = game.join()
+  game.input(anna, { guess: 7 })
+  expect(game.viewOf(anna)).toEqual({ found: true })
+  expect(game.hidden).toEqual({ number: 7 })
+})

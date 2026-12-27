@@ -70,11 +70,12 @@ export type Room = {
   save<T>(data: PlayerData<T>, player: Player, value: T): void
 }
 
-type Context<S> = { state: S; room: Room }
+type Context<S, H> = { state: S; hidden: H; room: Room }
 
 export type RoomDefinition<
   S extends object = object,
   I extends StandardSchemaV1 = StandardSchemaV1,
+  H = undefined,
 > = {
   /** Places in one room. */
   maxPlayers: number
@@ -84,27 +85,34 @@ export type RoomDefinition<
   sendRate?: number
   /** Schema of one player input, such as Valibot or Zod. */
   input: I
-  /** The state of a new room: plain data only. */
+  /** The state of a new room, sent to every player: plain data only. */
   state: () => S
+  /** What only the server knows: timers, velocities, a deck. Never sent. */
+  hidden?: () => H
   /** Numbers the client draws smoothly between two states. */
   interpolate?: Interpolate
-  onJoin?(context: Context<S> & { player: Player }): void
-  onLeave?(context: Context<S> & { player: Player }): void
+  onJoin?(context: Context<S, H> & { player: Player }): void
+  onLeave?(context: Context<S, H> & { player: Player }): void
   onInput?(
-    context: Context<S> & {
+    context: Context<S, H> & {
       player: Player
       input: StandardSchemaV1.InferOutput<I>
     },
   ): void
   /** One step of the game. `dt` is always 1 / tickRate seconds. */
-  tick?(context: Context<S> & { dt: number }): void
-  /** What one player may see. Without it everyone receives the whole state. */
-  view?(context: Context<S> & { player: Player }): object
+  tick?(context: Context<S, H> & { dt: number }): void
+  /**
+   * What one player may see, when players must see different things. Compared
+   * and written for each player, so prefer `hidden` for what nobody may see.
+   */
+  view?(context: Context<S, H> & { player: Player }): object
 }
 
-export function room<S extends object, I extends StandardSchemaV1>(
-  definition: RoomDefinition<S, I>,
-): RoomDefinition<S, I> {
+export function room<
+  S extends object,
+  I extends StandardSchemaV1,
+  H = undefined,
+>(definition: RoomDefinition<S, I, H>): RoomDefinition<S, I, H> {
   const { maxPlayers, tickRate, sendRate, tick } = definition
   if (!Number.isInteger(maxPlayers) || maxPlayers < 1)
     throw new Error('[gamerstack] maxPlayers must be a whole number from 1')
@@ -119,7 +127,7 @@ export function room<S extends object, I extends StandardSchemaV1>(
 
 // `any` on purpose: a record of rooms with different states has no other type.
 // oxlint-disable-next-line typescript/no-explicit-any
-export type AnyRoom = RoomDefinition<any, any>
+export type AnyRoom = RoomDefinition<any, any, any>
 
 export type Game<
   R extends Record<string, AnyRoom> = Record<string, AnyRoom>,
@@ -155,8 +163,8 @@ export function gamerstack<
 }
 
 export type RoomState<D> =
-  D extends RoomDefinition<infer S, infer _> ? S : never
+  D extends RoomDefinition<infer S, infer _I, infer _H> ? S : never
 export type RoomInput<D> =
-  D extends RoomDefinition<infer _, infer I>
+  D extends RoomDefinition<infer _S, infer I, infer _H>
     ? StandardSchemaV1.InferInput<I>
     : never

@@ -3,14 +3,18 @@
 // cookie would be lost when the game is embedded in another site.
 import { createHmac, timingSafeEqual } from 'node:crypto'
 
-const PLAYER_ID = /^p_[0-9a-f]{20}$/
+const PLAYER_ID = /^p_[0-9a-v]{13}$/
 
 function sign(secret: string, id: string): string {
   return createHmac('sha256', secret).update(`player:${id}`).digest('base64url')
 }
 
+/** 65 random bits. Short, because a state often names every player. */
 export function newPlayerId(): string {
-  return `p_${crypto.randomUUID().replaceAll('-', '').slice(0, 20)}`
+  let id = 'p_'
+  for (const byte of crypto.getRandomValues(new Uint8Array(13)))
+    id += (byte & 31).toString(32)
+  return id
 }
 
 export function issueToken(secret: string, id: string): string {

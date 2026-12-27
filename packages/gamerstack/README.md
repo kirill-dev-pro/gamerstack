@@ -87,8 +87,10 @@ alone. Elsewhere a second tab is the same player, and the match moves there.
 - **State is plain data.** Objects, arrays, strings, numbers, booleans, null.
   Clients receive what changed. An array is sent whole when anything in it
   changes, so keep things that move in an object keyed by id.
-- **Everything in the state is readable in the browser** unless the room has a
-  `view({ state, player })` that says what a player may see.
+- **Everything in `state` reaches every browser.** What only the server needs
+  goes into `hidden: () => ({ … })`, next to `state` in every handler. When
+  players must see different things, such as cards, add `view({ state, player })`;
+  it is compared for each player and costs more.
 - **Guests need no sign-up.** The browser keeps a signed identity. A lost
   connection keeps its place for 20 seconds, and the client returns by itself.
 - **Rooms live in memory.** A crash ends the matches in them.

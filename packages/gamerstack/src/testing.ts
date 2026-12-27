@@ -2,13 +2,14 @@
 import type { StandardSchemaV1 } from '@standard-schema/spec'
 
 import type { Leaderboard, Player, PlayerData, RoomDefinition } from './game.ts'
-import type { EndReason, ServerMessage } from './protocol.ts'
+import type { EndReason, ServerFrame } from './protocol.ts'
 
 import { mergeScore } from './records.ts'
 import { RoomInstance } from './room-instance.ts'
 
-export type TestRoom<S extends object, I extends StandardSchemaV1> = {
+export type TestRoom<S extends object, I extends StandardSchemaV1, H> = {
   readonly state: S
+  readonly hidden: H
   readonly players: readonly Player[]
   /** Set once the match is over. */
   readonly ended: EndReason | null
@@ -29,11 +30,15 @@ export type TestRoom<S extends object, I extends StandardSchemaV1> = {
 }
 
 /** Errors in handlers are thrown here, not reported and survived. */
-export function testRoom<S extends object, I extends StandardSchemaV1>(
-  definition: RoomDefinition<S, I>,
+export function testRoom<
+  S extends object,
+  I extends StandardSchemaV1,
+  H = undefined,
+>(
+  definition: RoomDefinition<S, I, H>,
   options: { seed?: number } = {},
-): TestRoom<S, I> {
-  const events: TestRoom<S, I>['events'] = []
+): TestRoom<S, I, H> {
+  const events: TestRoom<S, I, H>['events'] = []
   const scores = new Map<Leaderboard, Map<string, number>>()
   const saved = new Map<PlayerData, Map<string, string>>()
   const states = new Map<string, object>()
@@ -50,8 +55,9 @@ export function testRoom<S extends object, I extends StandardSchemaV1>(
     elapsed: () => elapsed,
     sink: {
       send(playerId, json) {
-        const message = JSON.parse(json) as ServerMessage
-        if (message.t === 'f') states.set(playerId, message.s)
+        const frame = JSON.parse(json) as ServerFrame
+        for (const message of Array.isArray(frame) ? frame : [frame])
+          if (message.t === 'f') states.set(playerId, message.s)
         return true
       },
       event: (to, event, data) => void events.push({ to, event, data }),
@@ -82,6 +88,9 @@ export function testRoom<S extends object, I extends StandardSchemaV1>(
     get state() {
       return instance.state as S
     },
+    get hidden() {
+      return instance.hidden as H
+    },
     get players() {
       return instance.players
     },
@@ -91,7 +100,7 @@ export function testRoom<S extends object, I extends StandardSchemaV1>(
     events,
     join(name) {
       const n = ++joined
-      const id = `p_${String(n).padStart(20, '0')}`
+      const id = `p_${String(n).padStart(13, '0')}`
       return checked(() =>
         instance.join(
           { id, name: name ?? `Player ${n}` },

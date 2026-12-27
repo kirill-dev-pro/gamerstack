@@ -77,6 +77,9 @@ export type ServerMessage =
   | { t: 'draining'; ms: number }
   | { t: 'end'; reason: EndReason }
 
+/** Messages of one moment travel together. */
+export type ServerFrame = ServerMessage | ServerMessage[]
+
 export const CLOSE = {
   ended: 4000,
   refused: 4001,
