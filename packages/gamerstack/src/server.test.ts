@@ -187,6 +187,7 @@ test('other sites, other people and other files stay out', async () => {
     'immutable',
   )
   expect((await get('/assets/missing.js')).status).toBe(404)
+  expect((await get('/api/nothing')).status).toBe(404)
   for (const escape of [
     '/..%2fsecret.txt',
     '/%2e%2e/secret.txt',
@@ -196,6 +197,30 @@ test('other sites, other people and other files stay out', async () => {
   ])
     expect(await (await get(escape)).text()).not.toContain('secret')
   expect((await get('/_gamer/leaderboards/constructor')).status).toBe(404)
+})
+
+test('says what runs and whether its database answers', async () => {
+  const store = new MemoryStore()
+  const { url } = await serve({ database: store, revision: 'abc123' })
+  const read = () => fetch(new URL('/api/readiness', url))
+  const ready = await read()
+  expect(ready.status).toBe(200)
+  expect(await ready.json()).toEqual({
+    status: 'ok',
+    revision: 'abc123',
+    checks: [
+      { name: 'game', status: 'ok' },
+      { name: 'database', status: 'ok' },
+    ],
+  })
+  const broken = new MemoryStore()
+  broken.ping = () => Promise.reject(new Error('secret-host refused'))
+  const other = await serve({ database: broken, onError: () => {} })
+  const failed = await fetch(new URL('/api/readiness', other.url))
+  expect(failed.status).toBe(503)
+  const text = await failed.text()
+  expect(text).toContain('unreachable')
+  expect(text).not.toContain('secret-host')
 })
 
 test('an imitated bad network delays both ways and keeps the order', async () => {

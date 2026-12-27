@@ -95,6 +95,7 @@ async function serve(development: boolean): Promise<void> {
       : { clientDir: 'dist/client' }),
     ...(env.GAMERSTACK_SECRET ? { secret: env.GAMERSTACK_SECRET } : {}),
     ...(env.GAMERSTACK_RELEASE ? { release: env.GAMERSTACK_RELEASE } : {}),
+    ...(env.GAMERSTACK_REVISION ? { revision: env.GAMERSTACK_REVISION } : {}),
     ...(env.GAMERSTACK_STATUS_TOKEN
       ? { statusToken: env.GAMERSTACK_STATUS_TOKEN }
       : {}),

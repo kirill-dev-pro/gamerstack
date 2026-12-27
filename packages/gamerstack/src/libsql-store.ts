@@ -130,6 +130,10 @@ export class LibsqlStore implements Store {
     }))
   }
 
+  async ping(): Promise<void> {
+    await this.client.execute('SELECT 1')
+  }
+
   async close(): Promise<void> {
     this.client.close()
   }

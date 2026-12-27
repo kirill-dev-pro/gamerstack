@@ -30,6 +30,8 @@ export type Store = {
     order: Leaderboard['order'],
     limit: number,
   ): Promise<ScoreRow[]>
+  /** Rejects when the database does not answer. */
+  ping(): Promise<void>
   close(): Promise<void>
 }
 
@@ -133,6 +135,10 @@ export class Records {
   top(name: string, limit: number): Promise<ScoreRow[]> {
     const board = this.game.leaderboards[name]!
     return this.store.top(name, board.order, limit)
+  }
+
+  ping(): Promise<void> {
+    return this.store.ping()
   }
 
   /** Sends what is waiting; resolves when it is stored or has failed once. */
@@ -252,6 +258,8 @@ export class MemoryStore implements Store {
       )
       .slice(0, limit)
   }
+
+  async ping(): Promise<void> {}
 
   async close(): Promise<void> {}
 }

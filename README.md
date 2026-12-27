@@ -151,7 +151,8 @@ yourself.
 | `BUNDERHOST_TELEMETRY_URL`, `_TOKEN`  | Set by Bunderhost. Errors, players and tick timing are reported. |
 | `GAMERSTACK_DRAIN_SECONDS`            | How long matches may finish after `SIGTERM`. Default 1800.       |
 
-`GET /api/health` answers when the server is up. If a tick never ends, a
+`GET /api/health` answers when the server is up, and `/api/readiness` says which
+version runs and whether its database answers. If a tick never ends, a
 watchdog kills the process after 10 seconds, so run it under something that
 restarts it.
 

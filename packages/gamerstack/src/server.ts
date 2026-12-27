@@ -26,6 +26,8 @@ export type ServeOptions = {
   secret?: string
   /** Names the running version in reconnect addresses. */
   release?: string
+  /** The commit; /api/readiness tells the host what is running. */
+  revision?: string
   /** `file:`, `libsql:` or `http(s):`; used when the game keeps anything. */
   database?: { url: string; authToken?: string } | Store
   /** Origins besides the server's own that may open connections. */
@@ -83,6 +85,7 @@ const MAX_MESSAGE = 16 * 1024
 const MAX_BUFFERED = 1024 * 1024
 const HELLO_MS = 10_000
 const BOARD_CACHE_MS = 2_000
+const READY_MS = 4_000
 
 export async function serveGame(
   game: Game,
@@ -166,6 +169,40 @@ export async function serveGame(
     }
   }
 
+  // Public, so it names no reason and asks the database rarely.
+  let database: { at: number; ok: Promise<boolean> } | null = null
+  const readiness = async (): Promise<Response> => {
+    if (records && (!database || performance.now() - database.at > READY_MS))
+      database = {
+        at: performance.now(),
+        ok: Promise.race([
+          records.ping().then(() => true),
+          Bun.sleep(READY_MS).then(() => false),
+        ]).catch((error: unknown) => {
+          report(error, 'readiness')
+          return false
+        }),
+      }
+    const ok = database ? await database.ok : true
+    return Response.json(
+      {
+        status: ok ? 'ok' : 'error',
+        ...(options.revision ? { revision: options.revision } : {}),
+        checks: [
+          { name: 'game', status: 'ok' },
+          ...(database
+            ? [
+                ok
+                  ? { name: 'database', status: 'ok' }
+                  : { name: 'database', status: 'error', code: 'unreachable' },
+              ]
+            : []),
+        ],
+      },
+      { status: ok ? 200 : 503, headers: { 'cache-control': 'no-store' } },
+    )
+  }
+
   const mayReadStatus = (request: Request) =>
     options.statusToken
       ? request.headers.get('authorization') === `Bearer ${options.statusToken}`
@@ -194,13 +231,15 @@ export async function serveGame(
           headers: { allow: 'GET, HEAD' },
         })
       if (url.pathname === '/api/health') return Response.json({ ok: true })
+      if (url.pathname === '/api/readiness') return readiness()
       if (url.pathname === '/_gamer/status')
         return mayReadStatus(request)
           ? Response.json(status())
           : new Response('Not found', { status: 404 })
       const board = BOARD_PATH.exec(url.pathname)
       if (board) return leaderboard(board[1]!, url)
-      if (url.pathname.startsWith('/_gamer/') || !clientDir)
+      // A page is no answer to a program that asks for something missing.
+      if (/^\/(_gamer|api)\//.test(url.pathname) || !clientDir)
         return new Response('Not found', { status: 404 })
       return staticFile(clientDir, url.pathname)
     },
