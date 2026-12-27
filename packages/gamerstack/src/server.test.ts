@@ -161,7 +161,12 @@ test('other sites, other people and other files stay out', async () => {
   await writeFile(join(clientDir, 'index.html'), '<title>Game</title>')
   await writeFile(join(clientDir, 'assets/a.js'), 'x')
   await writeFile(join(path, 'secret.txt'), 'secret')
-  const { url } = await serve({ clientDir, statusToken: 'right' })
+  const errors: string[] = []
+  const { url } = await serve({
+    clientDir,
+    statusToken: 'right',
+    onError: (_, where) => void errors.push(where),
+  })
   const get = (to: string, headers: Record<string, string> = {}) =>
     fetch(new URL(to, url), { headers })
 
@@ -197,6 +202,9 @@ test('other sites, other people and other files stay out', async () => {
   ])
     expect(await (await get(escape)).text()).not.toContain('secret')
   expect((await get('/_gamer/leaderboards/constructor')).status).toBe(404)
+  expect((await get(`/@id/${'x'.repeat(400)}`)).status).toBe(404)
+  expect((await get(`/${'я/'.repeat(900)}`)).status).toBe(400)
+  expect(errors).toEqual([])
 })
 
 test('says what runs and whether its database answers', async () => {

@@ -384,9 +384,14 @@ async function staticFile(root: string, pathname: string): Promise<Response> {
   try {
     path = normalize(decodeURIComponent(pathname))
     if (path.includes('\0')) throw new Error('null byte')
+    if (path.length > 1_000) throw new Error('too long')
   } catch {
     return new Response('Bad request', { status: 400 })
   }
+  // No built file is named like this; scanners looking for holes ask for it,
+  // and the file system would answer with an error.
+  if (path.split('/').some((part) => Buffer.byteLength(part) > 200))
+    return new Response('Not found', { status: 404 })
   const full = join(root, path)
   if (full !== root && !full.startsWith(`${root}/`))
     return new Response('Not found', { status: 404 })

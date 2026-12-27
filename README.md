@@ -4,7 +4,8 @@ Multiplayer browser games on Bun. You write the rules of the game; Gamerstack
 runs the rooms, a steady server tick, the network, guests, saves and
 leaderboards.
 
-Early: 0.1, not on npm yet, and the API may change.
+Early: 0.1, and the API may change. Install it with `bun add gamerstack`, and
+`bun add -d vite` for the client build.
 
 ```ts
 // src/game.ts

@@ -1,6 +1,6 @@
 {
   "name": "gamerstack",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Multiplayer browser games on Bun: rooms, a steady server tick, state sync, guests, saves and leaderboards from one declaration.",
   "keywords": [
     "bun",
