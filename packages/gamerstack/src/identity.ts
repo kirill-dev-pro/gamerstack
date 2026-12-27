@@ -1,0 +1,39 @@
+// Guests. The first visit gets a random player id signed by the server; the
+// browser keeps it and shows it on the next one. No sign-up, no cookie: a
+// cookie would be lost when the game is embedded in another site.
+import { createHmac, timingSafeEqual } from 'node:crypto'
+
+const PLAYER_ID = /^p_[0-9a-f]{20}$/
+
+function sign(secret: string, id: string): string {
+  return createHmac('sha256', secret).update(`player:${id}`).digest('base64url')
+}
+
+export function newPlayerId(): string {
+  return `p_${crypto.randomUUID().replaceAll('-', '').slice(0, 20)}`
+}
+
+export function issueToken(secret: string, id: string): string {
+  return `${id}.${sign(secret, id)}`
+}
+
+/** The player id, or null when the token was not issued with this secret. */
+export function readToken(secret: string, token: unknown): string | null {
+  if (typeof token !== 'string' || token.length > 200) return null
+  const [id = '', signature = ''] = token.split('.')
+  if (!PLAYER_ID.test(id)) return null
+  const expected = Buffer.from(sign(secret, id))
+  const given = Buffer.from(signature)
+  return expected.length === given.length && timingSafeEqual(expected, given)
+    ? id
+    : null
+}
+
+/** A name other players may see: one line, no control characters, short. */
+export function cleanName(name: unknown, id: string): string {
+  const cleaned =
+    typeof name === 'string'
+      ? [...name.replace(/[\p{C}\p{Z}\s]+/gu, ' ').trim()].slice(0, 24).join('')
+      : ''
+  return cleaned || `Guest ${id.slice(-4)}`
+}

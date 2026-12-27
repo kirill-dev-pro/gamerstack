@@ -1,0 +1,86 @@
+// The wire format, JSON text in both directions.
+//
+// Shared by the server and the browser: types and constants only.
+import type { Interpolate } from './interpolation.ts'
+import type { Patch } from './patch.ts'
+
+export const PROTOCOL_VERSION = 1
+
+export type Hello = {
+  t: 'hello'
+  v: number
+  /** The guest's signed identity, once the server has issued one. */
+  token?: string
+  name?: string
+  room: string
+  /** Enter the private room with this code. */
+  code?: string
+  /** Open a private room. */
+  private?: boolean
+  /** Return to this room after a lost connection. */
+  resume?: string
+}
+
+export type ClientMessage =
+  | Hello
+  | { t: 'i'; d: unknown }
+  | { t: 'p'; c: number }
+  | { t: 'leave' }
+
+export type PlayerInfo = { id: string; name: string; connected: boolean }
+
+export type RefusalCode =
+  /** The message is malformed or from another protocol version. */
+  | 'bad_request'
+  /** No room of this kind, or no private room with this code. */
+  | 'no_room'
+  /** The room to return to is over. */
+  | 'gone'
+  | 'full'
+  /** This version is being replaced; try again to reach the new one. */
+  | 'draining'
+  /** The player's saved data could not be read. */
+  | 'storage'
+
+export type EndReason =
+  /** The game called `room.end()`. */
+  | 'ended'
+  /** The room kept failing and was closed. */
+  | 'error'
+  /** The same player joined this room somewhere else. */
+  | 'replaced'
+  /** The server stopped. */
+  | 'shutdown'
+  /** Decided by the client: it could not return in time. */
+  | 'lost'
+  /** Decided by the client: `match.leave()`. */
+  | 'left'
+
+export type ServerMessage =
+  | {
+      t: 'welcome'
+      token: string
+      me: string
+      release: string
+      room: { id: string; type: string; code: string | null }
+      interpolate: Interpolate
+    }
+  | { t: 'refused'; code: RefusalCode; message: string }
+  /** The whole state at game time `g`, ms. */
+  | { t: 'f'; g: number; s: object }
+  /** What changed since the last state. */
+  | { t: 'd'; g: number; p: Patch }
+  | { t: 'players'; players: PlayerInfo[] }
+  | { t: 'e'; n: string; d?: unknown }
+  | { t: 'p'; c: number }
+  /** A new version is live; this match may be played to its end. */
+  | { t: 'draining'; ms: number }
+  | { t: 'end'; reason: EndReason }
+
+export const CLOSE = {
+  ended: 4000,
+  refused: 4001,
+  replaced: 4002,
+  tooSlow: 4003,
+  badMessage: 4004,
+} as const

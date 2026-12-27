@@ -1,0 +1,19 @@
+{
+  "name": "tanks",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "gamerstack dev",
+    "build": "gamerstack build",
+    "start": "gamerstack start",
+    "bots": "gamerstack bots",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "gamerstack": "workspace:*",
+    "valibot": "^1.4.2"
+  },
+  "devDependencies": {
+    "vite": "^8.4.6"
+  }
+}

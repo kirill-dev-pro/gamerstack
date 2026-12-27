@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Tanks</title>
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <canvas id="field"></canvas>
+    <aside>
+      <h1>Tanks</h1>
+      <ol id="scores"></ol>
+      <h2>Most kills</h2>
+      <ol id="records"></ol>
+      <p id="invite"></p>
+    </aside>
+    <p id="notice" role="status"></p>
+    <form id="start">
+      <h1>Tanks</h1>
+      <label>
+        Your name
+        <input id="name" maxlength="24" autocomplete="off" autofocus />
+      </label>
+      <label>
+        Room code, to join friends
+        <input id="code" maxlength="5" autocomplete="off" />
+      </label>
+      <button type="submit" value="play">Play</button>
+      <button type="submit" value="private">Play with friends only</button>
+      <p>Move with WASD or the arrows, aim with the mouse, hold to shoot.</p>
+      <p id="problem" role="alert"></p>
+    </form>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

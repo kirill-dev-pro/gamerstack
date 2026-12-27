@@ -1,0 +1,138 @@
+// A room without a network, a clock or a database: the test advances it.
+import type { StandardSchemaV1 } from '@standard-schema/spec'
+
+import type { Leaderboard, Player, PlayerData, RoomDefinition } from './game.ts'
+import type { EndReason, ServerMessage } from './protocol.ts'
+
+import { mergeScore } from './records.ts'
+import { RoomInstance } from './room-instance.ts'
+
+export type TestRoom<S extends object, I extends StandardSchemaV1> = {
+  readonly state: S
+  readonly players: readonly Player[]
+  /** Set once the match is over. */
+  readonly ended: EndReason | null
+  /** Everything sent with `room.send()`; `to` is a player id or `all`. */
+  readonly events: { to: string; event: string; data: unknown }[]
+  join(name?: string): Player
+  leave(player: Player): void
+  /** Throws when the input does not match the room's schema. */
+  input(player: Player, input: StandardSchemaV1.InferInput<I>): void
+  /** Runs `ticks` ticks. */
+  advance(ticks?: number): void
+  /** Runs as many ticks as fit into `seconds` of game time. */
+  advanceSeconds(seconds: number): void
+  /** What the player sees: the whole state, or `view()`. */
+  viewOf(player: Player): object
+  scoreOf(board: Leaderboard, player: Player): number | undefined
+  dataOf<T>(data: PlayerData<T>, player: Player): T
+}
+
+/** Errors in handlers are thrown here, not reported and survived. */
+export function testRoom<S extends object, I extends StandardSchemaV1>(
+  definition: RoomDefinition<S, I>,
+  options: { seed?: number } = {},
+): TestRoom<S, I> {
+  const events: TestRoom<S, I>['events'] = []
+  const scores = new Map<Leaderboard, Map<string, number>>()
+  const saved = new Map<PlayerData, Map<string, string>>()
+  const states = new Map<string, object>()
+  let ended: EndReason | null = null
+  let failure: { error: unknown } | null = null
+  let joined = 0
+  let elapsed = 0
+
+  const instance = new RoomInstance({
+    id: 'r_test',
+    type: 'test',
+    definition,
+    seed: options.seed ?? 1,
+    elapsed: () => elapsed,
+    sink: {
+      send(playerId, json) {
+        const message = JSON.parse(json) as ServerMessage
+        if (message.t === 'f') states.set(playerId, message.s)
+        return true
+      },
+      event: (to, event, data) => void events.push({ to, event, data }),
+      ended: (reason) => void (ended = reason),
+      error: (error) => void (failure ??= { error }),
+    },
+  })
+  const checked = <T>(run: () => T): T => {
+    const result = run()
+    if (failure) {
+      const { error } = failure
+      failure = null
+      throw error
+    }
+    return result
+  }
+  const dataOf = <T>(data: PlayerData<T>, id: string): T => {
+    const json = saved.get(data as PlayerData)?.get(id)
+    return json === undefined ? data.initial() : (JSON.parse(json) as T)
+  }
+  const advance = (ticks = 1) => {
+    if (!definition.tickRate)
+      throw new Error('[gamerstack] a turn-based room has no ticks')
+    for (let i = 0; i < ticks && !instance.ended; i++)
+      checked(() => instance.step())
+  }
+  return {
+    get state() {
+      return instance.state as S
+    },
+    get players() {
+      return instance.players
+    },
+    get ended() {
+      return ended
+    },
+    events,
+    join(name) {
+      const n = ++joined
+      const id = `p_${String(n).padStart(20, '0')}`
+      return checked(() =>
+        instance.join(
+          { id, name: name ?? `Player ${n}` },
+          {
+            load: (data) => dataOf(data, id),
+            save(data, value) {
+              const values = saved.get(data as PlayerData) ?? new Map()
+              saved.set(
+                data as PlayerData,
+                values.set(id, JSON.stringify(value)),
+              )
+            },
+            score(board, value) {
+              const values = scores.get(board) ?? new Map<string, number>()
+              values.set(id, mergeScore(board, values.get(id), value))
+              scores.set(board, values)
+            },
+          },
+        ),
+      )
+    },
+    leave: (player) => checked(() => instance.leave(player.id)),
+    input(player, input) {
+      const accepted = checked(() => instance.input(player.id, input))
+      if (!accepted)
+        throw new Error(
+          `[gamerstack] input refused: ${JSON.stringify(input)} does not match the schema, or ${player.name} is not in the room`,
+        )
+    },
+    advance,
+    advanceSeconds(seconds) {
+      if (definition.tickRate)
+        advance(Math.round(seconds * definition.tickRate))
+      else elapsed += seconds * 1_000
+    },
+    viewOf(player) {
+      instance.setConnected(player.id, true)
+      checked(() => undefined)
+      return states.get(player.id) ?? {}
+    },
+    scoreOf: (board, player) => scores.get(board)?.get(player.id),
+    dataOf: (data, player) => dataOf(data, player.id),
+  }
+}

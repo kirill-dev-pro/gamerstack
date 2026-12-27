@@ -1,0 +1,272 @@
+import { afterEach, expect, test } from 'bun:test'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import * as v from 'valibot'
+
+import type { GameServer, ServeOptions } from './server.ts'
+
+import { runBots } from './bots.ts'
+import { connect } from './client.ts'
+import { gamerstack, leaderboard, playerData, room } from './index.ts'
+import { MemoryStore } from './records.ts'
+import { serveGame } from './server.ts'
+
+const clicks = leaderboard({ keep: 'total' })
+const visits = playerData({ schema: v.number(), initial: () => 0 })
+const field = room({
+  maxPlayers: 4,
+  tickRate: 30,
+  input: v.object({ x: v.number() }),
+  state: () => ({
+    players: {} as Record<string, { x: number; visits: number }>,
+  }),
+  onJoin({ state, player, room }) {
+    const count = room.load(visits, player) + 1
+    room.save(visits, player, count)
+    state.players[player.id] = { x: 0, visits: count }
+  },
+  onLeave: ({ state, player }) => void delete state.players[player.id],
+  onInput({ state, player, input, room }) {
+    state.players[player.id]!.x = input.x
+    room.score(clicks, player, 1)
+    room.send('all', 'moved', { by: player.id })
+  },
+})
+const game = gamerstack({
+  rooms: { field },
+  leaderboards: { clicks },
+  data: { visits },
+})
+
+const servers: GameServer[] = []
+const directories: string[] = []
+afterEach(async () => {
+  for (const server of servers.splice(0)) await server.stop()
+  for (const path of directories.splice(0)) await rm(path, { recursive: true })
+})
+async function serve(options: ServeOptions = {}) {
+  const server = await serveGame(game, {
+    port: 0,
+    secret: 'test',
+    database: new MemoryStore(),
+    ...options,
+  })
+  servers.push(server)
+  return server
+}
+async function until<T>(
+  read: () => T | Promise<T>,
+  what: string,
+): Promise<NonNullable<T>> {
+  const end = Date.now() + 8_000
+  for (;;) {
+    const value = await read()
+    if (value) return value as NonNullable<T>
+    if (Date.now() > end) throw new Error(`timed out waiting for ${what}`)
+    await Bun.sleep(5)
+  }
+}
+
+test('two browsers see each other move, score and leave', async () => {
+  const { url } = await serve()
+  const client = (name: string) => connect<typeof game>({ url: url.href, name })
+  const anna = await client('Anna').join('field')
+  const ben = await client('Ben').join('field')
+  expect(ben.id).toBe(anna.id)
+  const moved: unknown[] = []
+  ben.onEvent('moved', (data) => moved.push(data))
+  anna.send({ x: 5 })
+  await until(() => ben.state.players[anna.me]?.x === 5, 'the move')
+  expect(moved).toEqual([{ by: anna.me }])
+  expect(ben.sample().players[anna.me]!.x).toBe(5)
+  expect(ben.players.map(({ name }) => name)).toEqual(['Anna', 'Ben'])
+  await until(() => anna.latency !== null, 'the latency')
+  const rows = await until(async () => {
+    const top = await client('x').leaderboard('clicks')
+    return top.length ? top : null
+  }, 'the leaderboard')
+  expect(rows).toEqual([{ playerId: anna.me, name: 'Anna', score: 1 }])
+  anna.leave()
+  await until(() => !ben.state.players[anna.me], 'the leave')
+})
+
+test('a match survives a lost connection', async () => {
+  const sockets: WebSocket[] = []
+  const Real = globalThis.WebSocket
+  globalThis.WebSocket = class extends Real {
+    constructor(url: string | URL) {
+      super(url)
+      sockets.push(this)
+    }
+  } as typeof WebSocket
+  try {
+    const { url, status } = await serve()
+    const match = await connect<typeof game>({ url: url.href }).join('field')
+    match.send({ x: 9 })
+    await until(() => match.state.players[match.me]?.x === 9, 'the move')
+    const seen: string[] = []
+    match.on('disconnected', () => seen.push('disconnected'))
+    match.on('reconnected', () => seen.push('reconnected'))
+    sockets[0]!.close()
+    await until(() => seen.length === 2, 'the return')
+    expect(seen).toEqual(['disconnected', 'reconnected'])
+    expect(sockets[1]!.url).toEndWith('/_gamer/dev/ws')
+    expect(match.state.players[match.me]!.x).toBe(9)
+    match.send({ x: 10 })
+    await until(() => match.state.players[match.me]?.x === 10, 'the next move')
+    expect(status().reconnects).toBe(1)
+  } finally {
+    globalThis.WebSocket = Real
+  }
+})
+
+test('a guest is remembered by the next version of the server', async () => {
+  const path = await mkdtemp(join(tmpdir(), 'gamerstack-'))
+  directories.push(path)
+  const database = { url: `file:${join(path, 'game.db')}` }
+  const first = await serve({ database })
+  const client = connect<typeof game>({ url: first.url.href })
+  const before = await client.join('field')
+  expect(before.state.players[before.me]!.visits).toBe(1)
+  const ended = new Promise((done) => before.on('end', done))
+  const { port } = first
+  await first.stop()
+  expect(await ended).toBe('shutdown')
+  await serve({ database, port })
+  const after = await client.join('field')
+  expect(after.me).toBe(before.me)
+  expect(after.state.players[after.me]!.visits).toBe(2)
+})
+
+test('draining waits for the match and then stops', async () => {
+  const server = await serve()
+  const match = await connect<typeof game>({ url: server.url.href }).join(
+    'field',
+  )
+  let stopped = false
+  const drained = server.drain(10_000).then(() => (stopped = true))
+  await Bun.sleep(100)
+  expect(stopped).toBe(false)
+  match.leave()
+  await drained
+  await expect(fetch(server.url)).rejects.toThrow()
+})
+
+test('other sites, other people and other files stay out', async () => {
+  const path = await mkdtemp(join(tmpdir(), 'gamerstack-'))
+  directories.push(path)
+  const clientDir = join(path, 'client')
+  await mkdir(join(clientDir, 'assets'), { recursive: true })
+  await writeFile(join(clientDir, 'index.html'), '<title>Game</title>')
+  await writeFile(join(clientDir, 'assets/a.js'), 'x')
+  await writeFile(join(path, 'secret.txt'), 'secret')
+  const { url } = await serve({ clientDir, statusToken: 'right' })
+  const get = (to: string, headers: Record<string, string> = {}) =>
+    fetch(new URL(to, url), { headers })
+
+  const upgrade = {
+    upgrade: 'websocket',
+    connection: 'upgrade',
+    'sec-websocket-version': '13',
+    'sec-websocket-key': 'dGhlIHNhbXBsZSBub25jZQ==',
+  }
+  expect(
+    (await get('/_gamer/ws', { ...upgrade, origin: 'https://evil.test' }))
+      .status,
+  ).toBe(403)
+  expect((await get('/_gamer/ws')).status).toBe(426)
+  expect((await get('/_gamer/status')).status).toBe(404)
+  expect(
+    (await get('/_gamer/status', { authorization: 'Bearer right' })).status,
+  ).toBe(200)
+  expect(await (await get('/api/health')).json()).toEqual({ ok: true })
+  expect(await (await get('/')).text()).toContain('Game')
+  expect(await (await get('/rooms/ABCDE')).text()).toContain('Game')
+  expect((await get('/assets/a.js')).headers.get('cache-control')).toContain(
+    'immutable',
+  )
+  expect((await get('/assets/missing.js')).status).toBe(404)
+  for (const escape of [
+    '/..%2fsecret.txt',
+    '/%2e%2e/secret.txt',
+    '/assets/..%2f..%2fsecret.txt',
+    '/%00',
+    '/%',
+  ])
+    expect(await (await get(escape)).text()).not.toContain('secret')
+  expect((await get('/_gamer/leaderboards/constructor')).status).toBe(404)
+})
+
+test('an imitated bad network delays both ways and keeps the order', async () => {
+  const { url } = await serve({ network: { lagMs: 80, jitterMs: 40 } })
+  const match = await connect<typeof game>({ url: url.href }).join('field')
+  for (let x = 1; x <= 30; x++) match.send({ x })
+  await until(() => match.state.players[match.me]?.x === 30, 'the last input')
+  await until(() => match.latency !== null, 'the latency')
+  expect(match.latency!).toBeGreaterThan(75)
+})
+
+test('bots fill the rooms and report on the server', async () => {
+  const { url } = await serve()
+  const report = await runBots({
+    url: url.href,
+    room: 'field',
+    rooms: 3,
+    playersPerRoom: 4,
+    seconds: 1,
+    input: ({ random }) => ({ x: Math.round(random() * 100) }),
+  })
+  expect(report).toMatchObject({ rooms: 3, players: 12, client: { lost: 0 } })
+  expect(report.server!.ticks).toBeGreaterThan(60)
+  expect(report.server!.errors).toBe(0)
+})
+
+test('production refuses to start without what it needs', async () => {
+  const run = (env: Record<string, string>) => {
+    const child = Bun.spawnSync(
+      [
+        process.execPath,
+        '-e',
+        `
+        import { serveGame } from ${JSON.stringify(join(import.meta.dir, 'server.ts'))}
+        import { gamerstack, leaderboard, room } from ${JSON.stringify(join(import.meta.dir, 'index.ts'))}
+        import * as v from 'valibot'
+        const a = room({ maxPlayers: 1, input: v.object({}), state: () => ({}) })
+        await serveGame(gamerstack({ rooms: { a }, leaderboards: { b: leaderboard() } }), { port: 0, secret: process.env.SECRET })
+      `,
+      ],
+      {
+        cwd: import.meta.dir,
+        env: { ...process.env, NODE_ENV: 'production', ...env },
+      },
+    )
+    return child.stderr.toString()
+  }
+  expect(run({})).toContain('GAMERSTACK_SECRET')
+  expect(run({ SECRET: 'x' })).toContain('DATABASE_URL')
+})
+
+test('a tick that never ends takes the process down with a reason', async () => {
+  const child = Bun.spawn(
+    [
+      process.execPath,
+      '-e',
+      `
+      import { startWatchdog } from ${JSON.stringify(join(import.meta.dir, 'watchdog.ts'))}
+      const dog = await startWatchdog(['arena', 'duel'], 2)
+      await Bun.sleep(3500)
+      console.log('alive')
+      dog.enter('duel')
+      while (true) {}
+    `,
+    ],
+    { stdout: 'pipe', stderr: 'pipe' },
+  )
+  await child.exited
+  expect(await new Response(child.stdout).text()).toBe('alive\n')
+  expect(await new Response(child.stderr).text()).toContain(
+    'last in room "duel"',
+  )
+  expect(child.signalCode).toBe('SIGKILL')
+}, 20_000)

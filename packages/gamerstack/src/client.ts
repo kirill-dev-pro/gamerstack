@@ -1,0 +1,435 @@
+// The browser side: joins rooms, keeps the state, survives lost connections.
+//
+// Browser code: no Bun APIs, and only types from the game.
+import type { Game, RoomInput, RoomState } from './game.ts'
+import type {
+  ClientMessage,
+  EndReason,
+  Hello,
+  PlayerInfo,
+  RefusalCode,
+  ServerMessage,
+} from './protocol.ts'
+import type { ScoreRow } from './records.ts'
+
+import { Interpolator } from './interpolation.ts'
+import { applyPatch } from './patch.ts'
+import { PROTOCOL_VERSION } from './protocol.ts'
+
+export type { EndReason, PlayerInfo, RefusalCode, ScoreRow }
+
+export type ConnectOptions = {
+  /** Where the game server is. Default: the page's own origin. */
+  url?: string
+  /** The name others see. Default: "Guest 1a2b". */
+  name?: string
+  /**
+   * Who a second tab is. `browser`: the same player, which moves the match
+   * there. `tab`: another player, so one person can try a multiplayer game
+   * alone. Default: `tab` on localhost, `browser` elsewhere.
+   */
+  identity?: 'browser' | 'tab'
+  /** How far behind the newest state `sample()` draws, ms. Default 100. */
+  delayMs?: number
+}
+
+export type JoinOptions = {
+  /** Open a private room; friends enter it with `match.code`. */
+  private?: boolean
+  code?: string
+}
+
+export type MatchEvents<S> = {
+  state: S
+  players: readonly PlayerInfo[]
+  /** The connection was lost; the match returns by itself if it can. */
+  disconnected: undefined
+  reconnected: undefined
+  /** A new version of the game is live. This match goes on. */
+  draining: { ms: number }
+  end: EndReason
+}
+
+export class JoinError extends Error {
+  constructor(
+    readonly code: RefusalCode | 'network',
+    message: string,
+  ) {
+    super(message)
+    this.name = 'JoinError'
+  }
+}
+
+export type Match<S = unknown, I = unknown> = {
+  readonly me: string
+  readonly id: string
+  /** Null in a public room. */
+  readonly code: string | null
+  readonly players: readonly PlayerInfo[]
+  /** The newest state received. */
+  readonly state: S
+  /** Round trip to the server, ms; null until measured. */
+  readonly latency: number | null
+  readonly connected: boolean
+  /** The state to draw in this frame, with motion made smooth. */
+  sample(): S
+  send(input: I): void
+  on<E extends keyof MatchEvents<S>>(
+    event: E,
+    listener: (value: MatchEvents<S>[E]) => void,
+  ): () => void
+  /** Listens for `room.send(…, event, data)`. */
+  onEvent(event: string, listener: (data: unknown) => void): () => void
+  leave(): void
+}
+
+/** A match in one of the game's rooms: `MatchOf<typeof game, 'arena'>`. */
+export type MatchOf<G extends Game, K extends keyof G['rooms']> = Match<
+  RoomState<G['rooms'][K]>,
+  RoomInput<G['rooms'][K]>
+>
+
+export type GameClient<G extends Game> = {
+  join<K extends keyof G['rooms'] & string>(
+    room: K,
+    options?: JoinOptions,
+  ): Promise<MatchOf<G, K>>
+  leaderboard(
+    name: keyof G['leaderboards'] & string,
+    options?: { limit?: number },
+  ): Promise<ScoreRow[]>
+}
+
+const TOKEN_KEY = 'gamerstack.player'
+const PING_MS = 2_000
+const DEAD_MS = 8_000
+/** The server keeps the place for 20 seconds. */
+const RETURN_MS = 25_000
+const JOIN_MS = 15_000
+
+/** Connects to the game: `connect<typeof game>()`. */
+export function connect<G extends Game>(
+  options: ConnectOptions = {},
+): GameClient<G> {
+  const base = new URL(options.url ?? globalThis.location.origin)
+  const tokens = tokenStorage(options.identity, base)
+  return {
+    async join(room, joinOptions = {}) {
+      const match = new LiveMatch(base, tokens, options, {
+        room,
+        ...(options.name === undefined ? {} : { name: options.name }),
+        ...(joinOptions.private ? { private: true } : {}),
+        ...(joinOptions.code === undefined ? {} : { code: joinOptions.code }),
+      })
+      await match.start()
+      return match as never
+    },
+    async leaderboard(name, { limit = 10 } = {}) {
+      const url = new URL(`/_gamer/leaderboards/${name}?limit=${limit}`, base)
+      const response = await fetch(url)
+      if (!response.ok)
+        throw new Error(`[gamerstack] leaderboard ${name}: ${response.status}`)
+      return ((await response.json()) as { rows: ScoreRow[] }).rows
+    },
+  }
+}
+
+type TokenStorage = { get(): string | null; set(token: string): void }
+
+function tokenStorage(
+  identity: ConnectOptions['identity'],
+  base: URL,
+): TokenStorage {
+  let memory: string | null = null
+  const local = ['localhost', '127.0.0.1', '[::1]'].includes(base.hostname)
+  const kind = (identity ?? (local ? 'tab' : 'browser')) + 'Storage'
+  // Reading the property alone throws where the browser blocks storage.
+  const storage = () =>
+    globalThis[kind === 'tabStorage' ? 'sessionStorage' : 'localStorage'] as
+      | Storage
+      | undefined
+  return {
+    get() {
+      try {
+        return storage()?.getItem(TOKEN_KEY) ?? memory
+      } catch {
+        return memory
+      }
+    },
+    set(token) {
+      memory = token
+      try {
+        storage()?.setItem(TOKEN_KEY, token)
+      } catch {
+        // The guest is known until the page is closed.
+      }
+    },
+  }
+}
+
+type Listener = (value: never) => void
+
+class LiveMatch {
+  me = ''
+  id = ''
+  code: string | null = null
+  players: readonly PlayerInfo[] = []
+  state: object = {}
+  latency: number | null = null
+  connected = false
+  #release = ''
+  #socket: WebSocket | null = null
+  #interpolator = new Interpolator()
+  #listeners = new Map<string, Set<Listener>>()
+  #over = false
+  #joined = false
+  #lostAt = 0
+  #ping: ReturnType<typeof setInterval> | null = null
+  #retry: ReturnType<typeof setTimeout> | null = null
+
+  constructor(
+    private readonly base: URL,
+    private readonly tokens: TokenStorage,
+    private readonly options: ConnectOptions,
+    private readonly wanted: Omit<Hello, 't' | 'v' | 'token'>,
+  ) {}
+
+  /** Resolves with the first state, so `match.state` is there from the start. */
+  async start(): Promise<void> {
+    const until = Date.now() + JOIN_MS
+    for (;;) {
+      try {
+        return await this.#open()
+      } catch (error) {
+        // The version that answered is being replaced by a new one.
+        const again =
+          error instanceof JoinError &&
+          error.code === 'draining' &&
+          Date.now() < until
+        if (!again) throw error
+        await new Promise((done) => setTimeout(done, 500))
+      }
+    }
+  }
+
+  sample(): object {
+    return this.#interpolator.sample(performance.now()) ?? this.state
+  }
+
+  send(input: unknown): void {
+    if (this.connected) this.#write({ t: 'i', d: input })
+  }
+
+  on(event: string, listener: Listener): () => void {
+    return this.#listen(`own:${event}`, listener)
+  }
+
+  onEvent(event: string, listener: Listener): () => void {
+    return this.#listen(`game:${event}`, listener)
+  }
+
+  leave(): void {
+    if (this.connected) this.#write({ t: 'leave' })
+    this.#finish('left')
+  }
+
+  #listen(key: string, listener: Listener): () => void {
+    const set = this.#listeners.get(key) ?? new Set()
+    this.#listeners.set(key, set.add(listener))
+    return () => void set.delete(listener)
+  }
+
+  #emit(key: string, value: unknown): void {
+    for (const listener of this.#listeners.get(key) ?? []) {
+      try {
+        listener(value as never)
+      } catch (error) {
+        // One broken listener must not stop the state from arriving.
+        if (typeof reportError === 'function') reportError(error)
+        else console.error(error)
+      }
+    }
+  }
+
+  #write(message: ClientMessage): void {
+    if (this.#socket?.readyState === WebSocket.OPEN)
+      this.#socket.send(JSON.stringify(message))
+  }
+
+  #open(): Promise<void> {
+    return new Promise((done, fail) => {
+      // The address names the version, so a player returns to the process
+      // that holds their match while a new one takes everybody else.
+      const path = this.#joined ? `/_gamer/${this.#release}/ws` : '/_gamer/ws'
+      const url = new URL(path, this.base)
+      url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:'
+      const socket = new WebSocket(url)
+      this.#socket = socket
+      let settled = false
+      const reject = (error: JoinError) => {
+        if (settled) return
+        settled = true
+        clearTimeout(timer)
+        fail(error)
+      }
+      const timer = setTimeout(() => {
+        reject(new JoinError('network', 'The server did not answer.'))
+        socket.close()
+      }, DEAD_MS)
+      socket.onopen = () => {
+        const token = this.tokens.get()
+        this.#write({
+          t: 'hello',
+          v: PROTOCOL_VERSION,
+          ...(token ? { token } : {}),
+          ...this.wanted,
+          ...(this.#joined ? { resume: this.id } : {}),
+        })
+      }
+      socket.onmessage = ({ data }) => {
+        if (this.#socket !== socket) return
+        const message = JSON.parse(String(data)) as ServerMessage
+        if (message.t === 'refused')
+          return reject(new JoinError(message.code, message.message))
+        this.#receive(message)
+        if (message.t === 'f' && !settled) {
+          settled = true
+          clearTimeout(timer)
+          this.connected = true
+          this.#joined = true
+          this.#startPing(socket)
+          done()
+        }
+      }
+      socket.onclose = () => {
+        reject(new JoinError('network', 'The connection was closed.'))
+        if (this.#socket !== socket) return
+        this.#socket = null
+        if (this.connected) this.#lost()
+      }
+    })
+  }
+
+  #receive(message: ServerMessage): void {
+    switch (message.t) {
+      case 'welcome':
+        this.tokens.set(message.token)
+        this.me = message.me
+        this.id = message.room.id
+        this.code = message.room.code
+        this.#release = message.release
+        this.#interpolator = new Interpolator(
+          message.interpolate,
+          this.options.delayMs,
+        )
+        break
+      case 'f':
+        this.#setState(message.s, message.g)
+        break
+      case 'd':
+        this.#setState(applyPatch(this.state, message.p), message.g)
+        break
+      case 'players':
+        this.players = message.players
+        this.#emit('own:players', message.players)
+        break
+      case 'e':
+        this.#emit(`game:${message.n}`, message.d)
+        break
+      case 'p': {
+        const measured = performance.now() - message.c
+        this.latency =
+          this.latency === null
+            ? measured
+            : this.latency + (measured - this.latency) * 0.2
+        this.#pingSentAt = null
+        break
+      }
+      case 'draining':
+        this.#emit('own:draining', { ms: message.ms })
+        break
+      case 'end':
+        this.#finish(message.reason)
+        break
+      case 'refused':
+        break
+    }
+  }
+
+  #setState(state: object, at: number): void {
+    this.state = state
+    this.#interpolator.push(state, at, performance.now())
+    this.#emit('own:state', state)
+  }
+
+  #pingSentAt: number | null = null
+  #pingChecks = 0
+
+  #startPing(socket: WebSocket): void {
+    this.#stopPing()
+    const ping = () => {
+      const now = performance.now()
+      if (this.#pingSentAt === null) {
+        this.#pingSentAt = now
+        this.#pingChecks = 0
+        this.#write({ t: 'p', c: now })
+        return
+      }
+      // Timers of a hidden tab run rarely, so time alone proves nothing: the
+      // answer must also be missing at several checks.
+      if (now - this.#pingSentAt < DEAD_MS || ++this.#pingChecks < 3) return
+      this.#socket = null
+      socket.close()
+      this.#lost()
+    }
+    this.#pingSentAt = null
+    ping()
+    this.#ping = setInterval(ping, PING_MS)
+  }
+
+  #stopPing(): void {
+    if (this.#ping) clearInterval(this.#ping)
+    this.#ping = null
+  }
+
+  #lost(): void {
+    this.connected = false
+    this.#stopPing()
+    if (this.#over) return
+    this.#lostAt = Date.now()
+    this.#emit('own:disconnected', undefined)
+    this.#return(100)
+  }
+
+  #return(waitMs: number): void {
+    this.#retry = setTimeout(() => {
+      this.#open().then(
+        () => {
+          if (this.#over) return
+          this.#emit('own:reconnected', undefined)
+        },
+        (error: JoinError) => {
+          if (this.#over) return
+          // Refused means the server is there and the match is not.
+          const over =
+            error.code !== 'network' || Date.now() - this.#lostAt > RETURN_MS
+          if (over) this.#finish('lost')
+          else this.#return(Math.min(waitMs * 2, 3_000))
+        },
+      )
+    }, waitMs)
+  }
+
+  #finish(reason: EndReason): void {
+    if (this.#over) return
+    this.#over = true
+    this.connected = false
+    this.#stopPing()
+    if (this.#retry) clearTimeout(this.#retry)
+    const socket = this.#socket
+    this.#socket = null
+    // After what was just written has been sent.
+    socket?.close(1000)
+    this.#emit('own:end', reason)
+  }
+}

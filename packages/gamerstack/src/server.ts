@@ -1,0 +1,365 @@
+// The game on a port: WebSockets, the built client and a few endpoints.
+import type { Server, ServerWebSocket } from 'bun'
+
+import { randomBytes } from 'node:crypto'
+import { mkdir } from 'node:fs/promises'
+import { join, normalize, resolve } from 'node:path'
+
+import type { Game } from './game.ts'
+import type { HostLimits, Session } from './host.ts'
+import type { ScoreRow, Store } from './records.ts'
+import type { HistogramSnapshot } from './stats.ts'
+
+import { GameHost } from './host.ts'
+import { LibsqlStore } from './libsql-store.ts'
+import { CLOSE } from './protocol.ts'
+import { Records } from './records.ts'
+import { startWatchdog } from './watchdog.ts'
+
+export type ServeOptions = {
+  port?: number
+  hostname?: string
+  /** The built client; not served when it does not exist. */
+  clientDir?: string
+  /** Signs guest identities. Changing it makes every guest a new player. */
+  secret?: string
+  /** Names the running version in reconnect addresses. */
+  release?: string
+  /** `file:`, `libsql:` or `http(s):`; used when the game keeps anything. */
+  database?: { url: string; authToken?: string } | Store
+  /** Origins besides the server's own that may open connections. */
+  origins?: string[]
+  /** Required in `Authorization: Bearer` to read /_gamer/status. */
+  statusToken?: string
+  /** An imitated bad network, for development. */
+  network?: { lagMs: number; jitterMs: number }
+  limits?: Partial<HostLimits>
+  watchdog?: boolean
+  onError?: (error: unknown, where: string) => void
+}
+
+export type GameStatus = {
+  release: string
+  draining: boolean
+  uptimeMs: number
+  rooms: number
+  players: number
+  tickLate: HistogramSnapshot
+  tickDuration: HistogramSnapshot
+  ticksDropped: number
+  bytesOut: number
+  inputs: number
+  inputsRejected: number
+  reconnects: number
+  resyncs: number
+  errors: number
+  cpuMs: number
+  rssBytes: number
+}
+
+export type GameServer = {
+  readonly url: URL
+  readonly port: number
+  status(): GameStatus
+  /** Takes no new players and stops when the last match ends, or after `ms`. */
+  drain(ms: number): Promise<void>
+  stop(): Promise<void>
+}
+
+type SocketData = {
+  session: Session | null
+  helloTimer: ReturnType<typeof setTimeout> | null
+  deliver: (text: string) => void
+}
+
+const SOCKET_PATH = /^\/_gamer\/(?:[\w-]{1,64}\/)?ws$/
+const BOARD_PATH = /^\/_gamer\/leaderboards\/([\w-]{1,40})$/
+const MAX_MESSAGE = 16 * 1024
+const MAX_BUFFERED = 1024 * 1024
+const HELLO_MS = 10_000
+const BOARD_CACHE_MS = 2_000
+
+export async function serveGame(
+  game: Game,
+  options: ServeOptions = {},
+): Promise<GameServer> {
+  const production = process.env.NODE_ENV === 'production'
+  const secret = options.secret ?? (await defaultSecret(production))
+  const release = options.release ?? 'dev'
+  const report =
+    options.onError ??
+    ((error: unknown, where: string) =>
+      console.error(`[gamerstack] error in ${where}:`, error))
+
+  const records = await openRecords(game, options, production, report)
+  const host = new GameHost({
+    game,
+    secret,
+    release,
+    records,
+    ...(options.limits ? { limits: options.limits } : {}),
+    onError: report,
+  })
+  const watchdog =
+    (options.watchdog ?? production)
+      ? await startWatchdog(Object.keys(game.rooms))
+      : null
+  if (watchdog) host.onEnter = watchdog.enter
+
+  const clientDir = options.clientDir ? resolve(options.clientDir) : null
+  const startedAt = performance.now()
+  const boards = new Map<string, { at: number; rows: Promise<ScoreRow[]> }>()
+
+  const status = (): GameStatus => {
+    const { stats } = host
+    const cpu = process.cpuUsage()
+    return {
+      release,
+      draining: host.draining,
+      uptimeMs: performance.now() - startedAt,
+      ...host.summary(),
+      tickLate: stats.tickLate.snapshot(),
+      tickDuration: stats.tickDuration.snapshot(),
+      ticksDropped: stats.ticksDropped,
+      bytesOut: stats.bytesOut,
+      inputs: stats.inputs,
+      inputsRejected: stats.inputsRejected,
+      reconnects: stats.reconnects,
+      resyncs: stats.resyncs,
+      errors: stats.errors,
+      cpuMs: (cpu.user + cpu.system) / 1_000,
+      rssBytes: process.memoryUsage.rss(),
+    }
+  }
+
+  const leaderboard = async (name: string, url: URL): Promise<Response> => {
+    if (!records || !Object.hasOwn(game.leaderboards, name))
+      return Response.json({ error: 'no such leaderboard' }, { status: 404 })
+    const asked = Number(url.searchParams.get('limit') ?? 10)
+    const limit = Math.min(100, Math.max(1, Math.floor(asked) || 10))
+    let cached = boards.get(name)
+    if (!cached || performance.now() - cached.at > BOARD_CACHE_MS) {
+      // Read once for everybody: a popular page must not reach the database
+      // with every visitor.
+      cached = { at: performance.now(), rows: records.top(name, 100) }
+      cached.rows.catch(() => boards.delete(name))
+      boards.set(name, cached)
+    }
+    try {
+      const rows = (await cached.rows).slice(0, limit)
+      return Response.json(
+        { rows },
+        { headers: { 'cache-control': 'no-store' } },
+      )
+    } catch (error) {
+      report(error, 'leaderboard')
+      return Response.json({ error: 'unavailable' }, { status: 503 })
+    }
+  }
+
+  const mayReadStatus = (request: Request) =>
+    options.statusToken
+      ? request.headers.get('authorization') === `Bearer ${options.statusToken}`
+      : !production
+
+  const server: Server<SocketData> = Bun.serve<SocketData>({
+    port: options.port ?? 3000,
+    hostname: options.hostname ?? '0.0.0.0',
+    async fetch(request, bun) {
+      const url = new URL(request.url)
+      if (SOCKET_PATH.test(url.pathname)) {
+        if (!sameOrigin(request, options.origins ?? []))
+          return new Response('This origin may not connect.', { status: 403 })
+        const data: SocketData = {
+          session: null,
+          helloTimer: null,
+          deliver: () => {},
+        }
+        return bun.upgrade(request, { data })
+          ? undefined
+          : new Response('Expected a WebSocket.', { status: 426 })
+      }
+      if (request.method !== 'GET' && request.method !== 'HEAD')
+        return new Response(null, {
+          status: 405,
+          headers: { allow: 'GET, HEAD' },
+        })
+      if (url.pathname === '/api/health') return Response.json({ ok: true })
+      if (url.pathname === '/_gamer/status')
+        return mayReadStatus(request)
+          ? Response.json(status())
+          : new Response('Not found', { status: 404 })
+      const board = BOARD_PATH.exec(url.pathname)
+      if (board) return leaderboard(board[1]!, url)
+      if (url.pathname.startsWith('/_gamer/') || !clientDir)
+        return new Response('Not found', { status: 404 })
+      return staticFile(clientDir, url.pathname)
+    },
+    error(error) {
+      report(error, 'request')
+      return new Response('Something went wrong.', { status: 500 })
+    },
+    websocket: {
+      // Bun pings before this runs out, so only a dead connection is closed.
+      idleTimeout: 30,
+      maxPayloadLength: MAX_MESSAGE,
+      backpressureLimit: MAX_BUFFERED,
+      perMessageDeflate: false,
+      open(ws) {
+        const out = lagged(options.network, (json) => ws.send(json) > 0)
+        const session = host.connect({
+          send: out,
+          close: (code, reason) =>
+            lagged(options.network, () => (ws.close(code, reason), true))(''),
+        })
+        ws.data.session = session
+        ws.data.deliver = lagged(options.network, (text) => {
+          session.message(text).catch((error: unknown) => {
+            report(error, 'connection')
+            ws.close(CLOSE.badMessage, 'error')
+          })
+          return true
+        })
+        ws.data.helloTimer = setTimeout(() => {
+          if (!session.greeted) ws.close(CLOSE.badMessage, 'no hello')
+        }, HELLO_MS)
+      },
+      message(ws, message) {
+        if (typeof message === 'string') ws.data.deliver(message)
+        else ws.close(CLOSE.badMessage, 'text only')
+      },
+      drain(ws: ServerWebSocket<SocketData>) {
+        ws.data.session?.drained()
+      },
+      close(ws) {
+        if (ws.data.helloTimer) clearTimeout(ws.data.helloTimer)
+        ws.data.session?.closed()
+      },
+    },
+  })
+
+  let stopped: Promise<void> | null = null
+  const stop = () =>
+    (stopped ??= (async () => {
+      host.closeAll('shutdown')
+      await records?.close()
+      watchdog?.stop()
+      await server.stop(true)
+    })())
+
+  return {
+    url: new URL(`http://localhost:${server.port}`),
+    port: server.port!,
+    status,
+    async drain(ms) {
+      const empty = new Promise<void>((done) => {
+        host.onDrained = done
+      })
+      host.drain(ms)
+      await Promise.race([empty, Bun.sleep(ms)])
+      await stop()
+    },
+    stop,
+  }
+}
+
+/**
+ * Passes values on after a delay, in order. Without a network to imitate it
+ * is the function itself.
+ */
+function lagged(
+  network: ServeOptions['network'],
+  pass: (value: string) => boolean,
+): (value: string) => boolean {
+  if (!network || network.lagMs + network.jitterMs <= 0) return pass
+  let last = 0
+  return (value) => {
+    // Half of the lag each way.
+    const delay = (network.lagMs + Math.random() * network.jitterMs) / 2
+    last = Math.max(last, performance.now() + delay)
+    setTimeout(() => pass(value), last - performance.now())
+    return true
+  }
+}
+
+async function openRecords(
+  game: Game,
+  options: ServeOptions,
+  production: boolean,
+  report: (error: unknown, where: string) => void,
+): Promise<Records | null> {
+  const keeps =
+    Object.keys(game.leaderboards).length + Object.keys(game.data).length > 0
+  if (!keeps) return null
+  let { database } = options
+  if (!database) {
+    if (production)
+      throw new Error(
+        '[gamerstack] this game saves data: set DATABASE_URL to its database',
+      )
+    await mkdir('.gamerstack', { recursive: true })
+    database = { url: 'file:.gamerstack/game.db' }
+  }
+  const store =
+    'write' in database ? database : await LibsqlStore.connect(database)
+  return new Records(game, store, (error) => report(error, 'records.write'))
+}
+
+/** In development the secret is kept in a file, so guests survive restarts. */
+async function defaultSecret(production: boolean): Promise<string> {
+  if (production)
+    throw new Error(
+      '[gamerstack] set GAMERSTACK_SECRET: it signs guest identities',
+    )
+  const file = Bun.file('.gamerstack/secret')
+  if (await file.exists()) return file.text()
+  const secret = randomBytes(32).toString('base64url')
+  await Bun.write(file, secret)
+  return secret
+}
+
+/** Another site may not play in its visitors' names. Programs send no Origin. */
+function sameOrigin(request: Request, allowed: string[]): boolean {
+  const origin = request.headers.get('origin')
+  if (!origin || allowed.includes(origin)) return true
+  try {
+    return new URL(origin).host === request.headers.get('host')
+  } catch {
+    return false
+  }
+}
+
+async function staticFile(root: string, pathname: string): Promise<Response> {
+  let path: string
+  try {
+    path = normalize(decodeURIComponent(pathname))
+    if (path.includes('\0')) throw new Error('null byte')
+  } catch {
+    return new Response('Bad request', { status: 400 })
+  }
+  const full = join(root, path)
+  if (full !== root && !full.startsWith(`${root}/`))
+    return new Response('Not found', { status: 404 })
+  const headers = { 'x-content-type-options': 'nosniff' }
+  if (path !== '/' && !path.endsWith('/')) {
+    const file = Bun.file(full)
+    if (await file.exists())
+      return new Response(file, {
+        headers: {
+          ...headers,
+          // Vite puts a hash of the content into every name under /assets.
+          'cache-control': path.startsWith('/assets/')
+            ? 'public, max-age=31536000, immutable'
+            : 'public, max-age=0, must-revalidate',
+        },
+      })
+    // A missing script must not be answered with a page.
+    if (/\.[a-z0-9]+$/i.test(path))
+      return new Response('Not found', { status: 404 })
+  }
+  const page = Bun.file(join(root, 'index.html'))
+  if (!(await page.exists())) return new Response('Not found', { status: 404 })
+  return new Response(page, {
+    headers: { ...headers, 'cache-control': 'no-cache' },
+  })
+}

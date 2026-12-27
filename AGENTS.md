@@ -1,0 +1,36 @@
+# Gamerstack
+
+A game server package for Bun. README.md shows the shape of a game. The design
+and its milestones are in the Bunderhost repository,
+`docs/superpowers/specs/2026-12-27-gamerstack-design.md`.
+
+## Layout
+
+`packages/gamerstack/src`:
+
+- `game.ts` — what authors declare. Types here are the public API.
+- `room-instance.ts` — one running room, without network, database or clock.
+  The server and `testing.ts` run the same class; keep it that way.
+- `scheduler.ts` — the tick. No busy waiting: see the comment for what it costs.
+- `host.ts` — who joins which room, reconnects, draining. Connections and the
+  clock are passed in, so `host.test.ts` moves time by hand.
+- `server.ts` — Bun.serve around the host. `cli.ts` around that.
+- `patch.ts`, `interpolation.ts`, `protocol.ts`, `client.ts` — run in browsers:
+  no Bun or Node APIs, no runtime import of server files.
+- `records.ts`, `libsql-store.ts` — saves and leaderboards.
+
+## Rules
+
+- Nothing in a tick may wait: no `await`, no database, no file.
+- An error in a game's handler never leaves its room.
+- A wire format change raises `PROTOCOL_VERSION`.
+- The package is consumed as built `dist`; run `bun run build` after a change
+  before trying it in `examples/`.
+- Relative imports inside the package carry `.ts`; the build rewrites them.
+- README.md is copied to `packages/gamerstack/README.md`; a test compares them.
+
+## Toolchain
+
+Bun lints, formats and tests; `.bun-version` pins it. Before a commit:
+`bun run fix`, `bun run typecheck`, `bun run test`. Await every
+`expect(...).rejects`.

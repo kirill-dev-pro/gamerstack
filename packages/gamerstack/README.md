@@ -1,0 +1,158 @@
+# Gamerstack
+
+Multiplayer browser games on Bun. You write the rules of the game; Gamerstack
+runs the rooms, a steady server tick, the network, guests, saves and
+leaderboards.
+
+Early: 0.1, not on npm yet, and the API may change.
+
+```ts
+// src/game.ts
+import { gamerstack, leaderboard, room } from 'gamerstack'
+import * as v from 'valibot'
+
+const axis = v.pipe(v.number(), v.minValue(-1), v.maxValue(1))
+const steps = leaderboard({ keep: 'total' })
+
+const arena = room({
+  maxPlayers: 16,
+  tickRate: 30,
+  input: v.object({ dx: axis, dy: axis }),
+  interpolate: { 'players.*.x': 'linear', 'players.*.y': 'linear' },
+  state: () => ({
+    players: {} as Record<
+      string,
+      { x: number; y: number; dx: number; dy: number }
+    >,
+  }),
+  onJoin({ state, player }) {
+    state.players[player.id] = { x: 0, y: 0, dx: 0, dy: 0 }
+  },
+  onLeave({ state, player }) {
+    delete state.players[player.id]
+  },
+  onInput({ state, player, input, room }) {
+    Object.assign(state.players[player.id]!, input)
+    room.score(steps, player, 1)
+  },
+  tick({ state, dt }) {
+    for (const player of Object.values(state.players)) {
+      player.x += player.dx * 200 * dt
+      player.y += player.dy * 200 * dt
+    }
+  },
+})
+
+export const game = gamerstack({
+  rooms: { arena },
+  leaderboards: { steps },
+})
+```
+
+```ts
+// src/main.ts
+import { connect } from 'gamerstack/client'
+
+import type { game } from './game'
+
+const client = connect<typeof game>({ name: 'Anna' })
+const match = await client.join('arena')
+
+match.send({ dx: 1, dy: 0 }) // typed by the room's input schema
+match.sample() // the state for this frame, motion made smooth
+await client.leaderboard('steps')
+```
+
+`examples/tanks` is a complete game for 16 players.
+
+## Commands
+
+```sh
+gamerstack dev               # live reload; add --lag 120 --jitter 30 for a bad network
+gamerstack build             # the client, into dist/client
+gamerstack start             # serve the built game on PORT
+gamerstack bots --rooms 10   # fill a server with src/bots.ts and measure it
+```
+
+On localhost every tab is another player, so you can try a multiplayer game
+alone. Elsewhere a second tab is the same player, and the match moves there.
+
+## How it behaves
+
+- **The server decides.** Players send inputs; an input that does not match the
+  schema never reaches the game.
+- **The tick follows the clock.** `dt` is always `1 / tickRate`. A room that is
+  late runs up to 5 missed ticks at once and skips the rest. Leave out
+  `tickRate` for a turn-based game.
+- **State is plain data.** Objects, arrays, strings, numbers, booleans, null.
+  Clients receive what changed. An array is sent whole when anything in it
+  changes, so keep things that move in an object keyed by id.
+- **Everything in the state is readable in the browser** unless the room has a
+  `view({ state, player })` that says what a player may see.
+- **Guests need no sign-up.** The browser keeps a signed identity. A lost
+  connection keeps its place for 20 seconds, and the client returns by itself.
+- **Rooms live in memory.** A crash ends the matches in them.
+
+## Saves and leaderboards
+
+```ts
+const kills = leaderboard({ keep: 'total' }) // or 'best', 'latest'; order: 'asc' for lap times
+const profile = playerData({
+  schema: v.object({ level: v.number() }),
+  initial: () => ({ level: 1 }),
+})
+export const game = gamerstack({
+  rooms,
+  leaderboards: { kills },
+  data: { profile },
+})
+```
+
+In a handler: `room.score(kills, player, 1)`, `room.load(profile, player)`,
+`room.save(profile, player, { level: 2 })`. None of them waits for the
+database: a player's data is read before they join, and writes are sent together
+about once a second. A crash can lose the last second. A write that is retried
+counts once.
+
+The database is SQLite: `.gamerstack/game.db` in development, `DATABASE_URL` in
+production. A game that declares neither needs no database.
+
+## Testing
+
+```ts
+import { testRoom } from 'gamerstack/testing'
+
+const match = testRoom(arena)
+const anna = match.join('Anna')
+match.input(anna, { dx: 1, dy: 0 })
+match.advanceSeconds(1)
+expect(match.state.players[anna.id]!.x).toBeCloseTo(200)
+```
+
+No server, network or clock. The same seed and inputs give the same match as
+long as the game uses `room.random()` and `room.time` instead of `Math.random()`
+and `Date.now()`.
+
+## Production
+
+| Variable                              |                                                                 |
+| ------------------------------------- | --------------------------------------------------------------- |
+| `GAMERSTACK_SECRET`                   | Required. Signs guest identities; a new one makes everyone new. |
+| `DATABASE_URL`, `DATABASE_AUTH_TOKEN` | Required if the game saves anything.                            |
+| `PORT`                                | Default 3000.                                                   |
+| `GAMERSTACK_RELEASE`                  | Names this version in reconnect addresses.                      |
+| `GAMERSTACK_STATUS_TOKEN`             | Opens `/_gamer/status` to `Authorization: Bearer`.              |
+| `GAMERSTACK_DRAIN_SECONDS`            | How long matches may finish after `SIGTERM`. Default 1800.      |
+
+`GET /api/health` answers when the server is up. If a tick never ends, a
+watchdog kills the process after 10 seconds, so run it under something that
+restarts it.
+
+## Development
+
+```sh
+bun install
+bun install      # again, once: links the command the first run has built
+bun run test
+bun run dev      # examples/tanks
+```
