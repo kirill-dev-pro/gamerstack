@@ -7,6 +7,9 @@
   (`examples/starter`).
 - A skill for coding agents, from an idea to a link friends can play at. `new`
   installs it, `gamerstack skills` updates it and `--check` compares.
+- `gamerstack({ origins: ['https://my.site'] })`: a page on another address may
+  play. It replaces the option of `serveGame`, and any site may read the
+  leaderboards. In development every page on localhost may connect.
 
 ## [0.1.1] - 2026-12-28
 

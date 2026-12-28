@@ -1,15 +1,16 @@
-# The live demo: examples/tanks with the package as it is in this repository.
+# The live demo: examples/tanks and the room of the page in site/, with the
+# package as it is in this repository.
 # A game of its own needs no Dockerfile, Bunderhost writes one.
 FROM oven/bun:1.5.0 AS build
 WORKDIR /app
 COPY . .
 # Twice: the first install builds the package, the second links its command.
 RUN bun install --frozen-lockfile && bun install --frozen-lockfile
-RUN bun run --cwd examples/tanks build
+RUN bun run --cwd examples/tanks build --game=src/demo.ts
 
 FROM oven/bun:1.5.0-slim
 WORKDIR /app
 COPY --from=build /app /app
 ENV NODE_ENV=production PORT=3000
 EXPOSE 3000
-CMD ["bun", "run", "--cwd", "examples/tanks", "start"]
+CMD ["bun", "run", "--cwd", "examples/tanks", "start", "--game=src/demo.ts"]

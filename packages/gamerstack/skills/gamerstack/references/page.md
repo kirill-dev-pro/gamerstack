@@ -46,6 +46,10 @@ buttons and update them on `state`. Change the elements that are there instead
 of rebuilding all of them, or a tap is lost when its button is replaced between
 press and release; let CSS transitions show what moved.
 
+A page on another address than the server, such as a part of an existing site,
+needs `origins: ['https://my.site']` in `gamerstack({ … })` and
+`connect({ url: 'https://<server>' })`.
+
 ## Your own player feels slow
 
 `sample()` draws 100 ms in the past, and an input needs a round trip. For most

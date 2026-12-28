@@ -127,6 +127,9 @@ test('mistakes in a declaration are named', () => {
   expect(() => room({ ...base, tick() {} })).toThrow('tickRate')
   expect(() => gamerstack({ rooms: {} })).toThrow('at least one room')
   expect(() => gamerstack({ rooms: { 'a b': room(base) } })).toThrow('"a b"')
+  expect(() =>
+    gamerstack({ rooms: { a: room(base) }, origins: ['https://my.site/game'] }),
+  ).toThrow('without a path')
 })
 
 test('hidden data is there for handlers and is not sent', () => {

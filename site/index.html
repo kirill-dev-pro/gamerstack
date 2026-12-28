@@ -29,7 +29,10 @@
   </head>
   <body>
     <header class="top">
-      <a class="top__name" href="#start">Gamerstack</a>
+      <p class="top__name">
+        <a href="https://kcrz.dev">kcrz</a><span aria-hidden="true">/</span
+        ><a href="#start">Gamerstack</a>
+      </p>
       <nav>
         <button class="quiet" id="pause" type="button">Pause</button>
         <a class="quiet" href="https://github.com/kirill-dev-pro/gamerstack"
@@ -39,7 +42,7 @@
     </header>
 
     <main>
-      <section class="hero" id="start">
+      <section class="hero" id="start" data-part>
         <canvas
           id="hero-game"
           role="img"
@@ -53,18 +56,16 @@
           </p>
           <a class="button" href="#make">Get the prompt</a>
         </div>
-        <div class="hero__floe" id="floe"></div>
+        <div class="hero__floe" id="floe" data-part></div>
         <p class="hero__hint">
-          <span class="mouse"
-            >The penguin with the arrow is you. Move the mouse, click to
-            shove.</span
-          ><span class="touch"
-            >The penguin with the arrow is you. Tap the ice to shove.</span
-          >
+          The penguin with the arrow is you:
+          <span class="mouse">move the mouse, click to shove.</span>
+          <span class="touch">tap the ice to shove.</span>
+          The others in scarves are people on this page.
         </p>
       </section>
 
-      <section class="ice">
+      <section class="ice" data-part>
         <svg
           class="edge"
           viewBox="0 0 1440 90"
@@ -148,7 +149,7 @@
         </div>
       </section>
 
-      <section class="deep">
+      <section class="deep" data-part>
         <svg
           class="edge"
           viewBox="0 0 1440 90"
@@ -196,7 +197,7 @@
         </div>
       </section>
 
-      <section class="make" id="make">
+      <section class="make" id="make" data-part>
         <div class="wide">
           <h2>Tell your agent what to play</h2>
           <div class="prompt" id="prompt">
@@ -249,7 +250,7 @@
         </div>
       </section>
 
-      <section class="tanks">
+      <section class="tanks" data-part>
         <div class="wide tanks__in">
           <div>
             <h2>Try a finished one</h2>
@@ -266,7 +267,7 @@
       </section>
     </main>
 
-    <footer>
+    <footer data-part>
       <nav class="wide">
         <a href="https://github.com/kirill-dev-pro/gamerstack"
           >Source on GitHub</a
@@ -280,6 +281,19 @@
       </nav>
       <div class="name" id="name" aria-hidden="true">gamerstack</div>
     </footer>
+    <div class="cursors" id="cursors" aria-hidden="true"></div>
+    <template id="cursor">
+      <svg viewBox="0 0 32 34">
+        <path
+          d="M4 3l23 13-11 3-6 11z"
+          fill="currentColor"
+          stroke="#fff"
+          stroke-width="3"
+          stroke-linejoin="round"
+        />
+      </svg>
+    </template>
+    <p class="online" id="online" hidden></p>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

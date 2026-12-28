@@ -2,7 +2,7 @@
 version: 3
 generator:
   name: gamerstack
-  version: 0.1.1
+  version: 0.2.0
 application:
   scripts:
     build: build
@@ -11,6 +11,9 @@ game:
   rooms:
     - name: arena
       maxPlayers: 16
+      tickRate: 30
+    - name: floe
+      maxPlayers: 60
       tickRate: 30
   leaderboards:
     - bestRun

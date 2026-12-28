@@ -140,6 +140,16 @@ counts once.
 The database is SQLite: `.gamerstack/game.db` in development, `DATABASE_URL` in
 production. A game that declares neither needs no database.
 
+## A page somewhere else
+
+By default only the page the server itself delivers may play. For a page on
+another address, name that address in the game and the server in the page:
+
+```ts
+export const game = gamerstack({ rooms, origins: ['https://my.site'] })
+const client = connect<typeof game>({ url: 'https://my-game.example' })
+```
+
 ## Testing
 
 ```ts

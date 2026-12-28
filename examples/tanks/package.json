@@ -7,6 +7,7 @@
     "build": "gamerstack build",
     "start": "gamerstack start",
     "bots": "gamerstack bots",
+    "demo": "gamerstack dev --game=src/demo.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

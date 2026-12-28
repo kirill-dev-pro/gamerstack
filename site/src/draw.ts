@@ -15,6 +15,7 @@ export const COLOR = {
   ink: '#0b1b40',
   beak: '#ff7a1a',
 }
+/** One for every color a person can have. */
 export const SCARVES = [
   '#ff7a1a',
   '#ff3d8b',
@@ -24,6 +25,10 @@ export const SCARVES = [
   '#12b5cb',
   '#e5342b',
   '#7a8cff',
+  '#b8d900',
+  '#ff9ec4',
+  '#a5652a',
+  '#00d6a3',
 ]
 
 /** The camera looks down at an angle: depth is shorter than width. */
@@ -46,7 +51,8 @@ export function ellipse(
 
 export type Pose = {
   look: number
-  scarf: string
+  /** Null for the computer. */
+  scarf: string | null
   /** 0 to 1: how far through a step; still when null. */
   walk?: number | null
   /** 0 upright, 1 flat on its belly. */
@@ -152,23 +158,25 @@ export function penguin(
     ctx.fill()
   }
 
-  ctx.strokeStyle = scarf
-  ctx.lineWidth = 11
-  ctx.lineCap = 'round'
-  ctx.beginPath()
-  ctx.moveTo(-25, -69)
-  ctx.quadraticCurveTo(face * 0.5, -57, 25, -69)
-  ctx.stroke()
-  ctx.beginPath()
-  const tail = side > 0 ? -1 : 1
-  ctx.moveTo(tail * 21, -66)
-  ctx.quadraticCurveTo(
-    tail * 34,
-    -56 + sway * 3,
-    tail * (33 + slide * 16),
-    -42 - slide * 18 + sway * 4,
-  )
-  ctx.stroke()
+  if (scarf) {
+    ctx.strokeStyle = scarf
+    ctx.lineWidth = 11
+    ctx.lineCap = 'round'
+    ctx.beginPath()
+    ctx.moveTo(-25, -69)
+    ctx.quadraticCurveTo(face * 0.5, -57, 25, -69)
+    ctx.stroke()
+    ctx.beginPath()
+    const tail = side > 0 ? -1 : 1
+    ctx.moveTo(tail * 21, -66)
+    ctx.quadraticCurveTo(
+      tail * 34,
+      -56 + sway * 3,
+      tail * (33 + slide * 16),
+      -42 - slide * 18 + sway * 4,
+    )
+    ctx.stroke()
+  }
   flipper(side > 0 ? 1 : -1)
 
   if (pose.crown) {
@@ -302,6 +310,11 @@ export class Effects {
   }
 }
 
+const scarfOf = (p: Penguin) =>
+  p.scarf === null ? null : SCARVES[p.scarf % SCARVES.length]!
+/** So that they do not all bob and step together. */
+const phase = (p: Penguin) => (p.scarf ?? p.pushed + 5) * 0.9
+
 export function leader(state: State): string | null {
   let best: string | null = null
   for (const [id, p] of Object.entries(state.penguins))
@@ -331,14 +344,14 @@ export function match(
   const swimmer = ([id, p]: (typeof all)[number]) => {
     if (p.wet === 0) return
     const [x, y] = at(p)
-    const bob = Math.sin(t * 5 + p.scarf) * 4
+    const bob = Math.sin(t * 5 + phase(p)) * 4
     ctx.strokeStyle = 'rgb(255 255 255 / 0.55)'
     ctx.lineWidth = 4 * view.scale
     ellipse(ctx, x, y, (36 + bob) * view.scale, (15 + bob / 2) * view.scale)
     ctx.stroke()
     penguin(ctx, x, y + bob * 0.5 * view.scale, view.scale * 0.8, {
       look: Math.PI / 2,
-      scarf: SCARVES[p.scarf]!,
+      scarf: scarfOf(p),
       cheer: 0.5 + Math.sin(t * 9) * 0.3,
       swim: true,
       alpha: p.away ? 0.4 : 1,
@@ -354,15 +367,15 @@ export function match(
     const [x, y] = at(p)
     const speed = Math.hypot(p.vx, p.vy)
     if (id === me && options.marker) {
-      ctx.strokeStyle = SCARVES[p.scarf]!
+      ctx.strokeStyle = scarfOf(p) ?? COLOR.beak
       ctx.lineWidth = 5 * view.scale
       ellipse(ctx, x, y, 40 * view.scale, 23 * view.scale)
       ctx.stroke()
     }
     penguin(ctx, x, y, view.scale * 0.8, {
       look: p.look,
-      scarf: SCARVES[p.scarf]!,
-      walk: speed > 25 && !p.away ? t * 2.1 + p.scarf * 0.3 : null,
+      scarf: scarfOf(p),
+      walk: speed > 25 && !p.away ? t * 2.1 + phase(p) : null,
       slide: Math.min(1, Math.max(0, (speed - 270) / 130)),
       lift: effects?.lift(id, t) ?? 0,
       crown: id === first,

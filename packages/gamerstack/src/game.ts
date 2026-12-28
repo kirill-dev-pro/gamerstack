@@ -137,6 +137,7 @@ export type Game<
   readonly leaderboards: L
   // oxlint-disable-next-line typescript/no-explicit-any
   readonly data: Record<string, PlayerData<any>>
+  readonly origins: readonly string[]
 }
 
 const NAME = /^[A-Za-z][A-Za-z0-9_-]{0,39}$/
@@ -150,8 +151,10 @@ export function gamerstack<
   leaderboards?: L
   // oxlint-disable-next-line typescript/no-explicit-any
   data?: Record<string, PlayerData<any>>
+  /** Pages on other addresses that may play: `['https://my.site']`. */
+  origins?: string[]
 }): Game<R, L> {
-  const { rooms, leaderboards = {} as L, data = {} } = options
+  const { rooms, leaderboards = {} as L, data = {}, origins = [] } = options
   if (Object.keys(rooms).length === 0)
     throw new Error('[gamerstack] a game needs at least one room')
   for (const name of [rooms, leaderboards, data].flatMap(Object.keys))
@@ -159,7 +162,12 @@ export function gamerstack<
       throw new Error(
         `[gamerstack] "${name}" is not a valid name: use letters, digits, - and _`,
       )
-  return { rooms, leaderboards, data }
+  for (const origin of origins)
+    if (!URL.canParse(origin) || new URL(origin).origin !== origin)
+      throw new Error(
+        `[gamerstack] "${origin}" is not an origin: write https://my.site, without a path`,
+      )
+  return { rooms, leaderboards, data, origins }
 }
 
 export type RoomState<D> =

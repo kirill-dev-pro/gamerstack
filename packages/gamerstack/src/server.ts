@@ -30,8 +30,6 @@ export type ServeOptions = {
   revision?: string
   /** `file:`, `libsql:` or `http(s):`; used when the game keeps anything. */
   database?: { url: string; authToken?: string } | Store
-  /** Origins besides the server's own that may open connections. */
-  origins?: string[]
   /** Required in `Authorization: Bearer` to read /_gamer/status. */
   statusToken?: string
   /** An imitated bad network, for development. */
@@ -99,6 +97,18 @@ export async function serveGame(
     if (options.onError) options.onError(error, where)
     else console.error(`[gamerstack] error in ${where}:`, error)
     telemetry?.capture(error, where)
+  }
+
+  /** Another site may not play in its visitors' names. Programs send no Origin. */
+  const mayConnect = (request: Request): boolean => {
+    const origin = request.headers.get('origin')
+    if (!origin || game.origins.includes(origin)) return true
+    if (!URL.canParse(origin)) return false
+    const { host: from, hostname } = new URL(origin)
+    return (
+      from === request.headers.get('host') ||
+      (!production && hostname === 'localhost')
+    )
   }
 
   const records = await openRecords(game, options, production, report)
@@ -214,7 +224,7 @@ export async function serveGame(
     async fetch(request, bun) {
       const url = new URL(request.url)
       if (SOCKET_PATH.test(url.pathname)) {
-        if (!sameOrigin(request, options.origins ?? []))
+        if (!mayConnect(request))
           return new Response('This origin may not connect.', { status: 403 })
         const data: SocketData = {
           session: null,
@@ -237,7 +247,12 @@ export async function serveGame(
           ? Response.json(status())
           : new Response('Not found', { status: 404 })
       const board = BOARD_PATH.exec(url.pathname)
-      if (board) return leaderboard(board[1]!, url)
+      if (board) {
+        const response = await leaderboard(board[1]!, url)
+        // Public, so a page elsewhere may show it too.
+        response.headers.set('access-control-allow-origin', '*')
+        return response
+      }
       // A page is no answer to a program that asks for something missing.
       if (/^\/(_gamer|api)\//.test(url.pathname) || !clientDir)
         return new Response('Not found', { status: 404 })
@@ -366,17 +381,6 @@ async function defaultSecret(production: boolean): Promise<string> {
   const secret = randomBytes(32).toString('base64url')
   await Bun.write(file, secret)
   return secret
-}
-
-/** Another site may not play in its visitors' names. Programs send no Origin. */
-function sameOrigin(request: Request, allowed: string[]): boolean {
-  const origin = request.headers.get('origin')
-  if (!origin || allowed.includes(origin)) return true
-  try {
-    return new URL(origin).host === request.headers.get('host')
-  } catch {
-    return false
-  }
 }
 
 async function staticFile(root: string, pathname: string): Promise<Response> {

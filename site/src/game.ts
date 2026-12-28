@@ -1,14 +1,24 @@
-// The rules of the game on the page: penguins push each other off an ice floe.
-// All of it is here; rooms, the clock and the network are Gamerstack's.
-import { gamerstack, leaderboard, room } from 'gamerstack'
+// The rules of the page: whoever has it open is a penguin on the same ice floe,
+// and sees where the others point. Rooms, the clock and the network are
+// Gamerstack's.
+import { room } from 'gamerstack'
 import * as v from 'valibot'
+
+import { steer } from './bots.ts'
 
 export const FLOE = 300
 export const BODY = 28
+/** Places on the ice; more people than this wait for one. */
+export const PLACES = 14
+/** The computer plays along until there are this many penguins. */
+const COMPANY = 6
+export const COLORS = 12
+
 const COLD_SECONDS = 2.2
 const DASH_EVERY = 1.3
-
-const axis = v.pipe(v.number(), v.minValue(-1), v.maxValue(1))
+/** Who does nothing for this long is played by the computer. */
+const IDLE_SECONDS = 3
+const CURSOR_SECONDS = 20
 
 export type Penguin = {
   x: number
@@ -24,61 +34,153 @@ export type Penguin = {
   /** Seconds left in the water; 0 on the ice. */
   wet: number
   pushed: number
-  scarf: number
+  /** The color of the person; null for the computer, which has no scarf. */
+  scarf: number | null
   away: boolean
 }
+/** `on` is a part of the page; x and y are fractions of it. */
+export type Cursor = { on: number; x: number; y: number }
+export type State = {
+  penguins: Record<string, Penguin>
+  people: Record<string, { color: number; cursor: Cursor | null }>
+}
 
-export const pushes = leaderboard({ keep: 'total' })
+const axis = v.pipe(v.number(), v.minValue(-1), v.maxValue(1))
+const place = v.pipe(v.number(), v.minValue(-2), v.maxValue(2))
+
+function emerge(angle: number, scarf: number | null): Penguin {
+  return {
+    x: Math.cos(angle) * FLOE * 1.1,
+    y: Math.sin(angle) * FLOE * 1.1,
+    vx: 0,
+    vy: 0,
+    look: angle + Math.PI,
+    dx: 0,
+    dy: 0,
+    dash: 0,
+    wet: 0.4,
+    pushed: 0,
+    scarf,
+    away: false,
+  }
+}
+
+/** Long fractions are most of the traffic, and nobody sees them. */
+const round = (n: number, by: number) => Math.round(n * by) / by
+function trim(me: Penguin) {
+  for (const key of ['x', 'y', 'vx', 'vy'] as const)
+    me[key] = round(me[key], 10)
+  for (const key of ['look', 'dx', 'dy', 'dash', 'wet'] as const)
+    me[key] = round(me[key], 100)
+}
+
+function shove(me: Penguin) {
+  if (me.dash > 0 || me.wet > 0) return
+  me.dash = DASH_EVERY
+  me.vx += Math.cos(me.look) * 420
+  me.vy += Math.sin(me.look) * 420
+}
 
 export const floe = room({
-  maxPlayers: 8,
+  maxPlayers: 60,
   tickRate: 30,
-  input: v.object({ dx: axis, dy: axis, dash: v.optional(v.boolean()) }),
+  input: v.object({
+    move: v.optional(
+      v.object({ dx: axis, dy: axis, dash: v.optional(v.boolean()) }),
+    ),
+    cursor: v.optional(
+      v.nullable(
+        v.object({
+          on: v.pipe(v.number(), v.integer(), v.minValue(0), v.maxValue(20)),
+          x: place,
+          y: place,
+        }),
+      ),
+    ),
+  }),
   interpolate: {
     'penguins.*.x': 'linear',
     'penguins.*.y': 'linear',
     'penguins.*.look': 'angle',
+    'people.*.cursor.x': 'linear',
+    'people.*.cursor.y': 'linear',
   },
-  state: () => ({ penguins: {} as Record<string, Penguin> }),
-  hidden: () => ({ joined: 0, touched: {} as Record<string, string> }),
+  state: (): State => ({ penguins: {}, people: {} }),
+  hidden: () => ({
+    came: 0,
+    /** Who touched whom last, for the one who falls in. */
+    touched: {} as Record<string, string>,
+    /** Seconds since the last move and the last cursor of a person. */
+    idle: {} as Record<string, number>,
+    still: {} as Record<string, number>,
+  }),
 
   onJoin({ state, hidden, player }) {
-    const place = hidden.joined * 2.4
-    state.penguins[player.id] = {
-      x: Math.cos(place) * FLOE * 0.6,
-      y: Math.sin(place) * FLOE * 0.6,
-      vx: 0,
-      vy: 0,
-      look: place + Math.PI,
-      dx: 0,
-      dy: 0,
-      dash: 0,
-      wet: 0,
-      pushed: 0,
-      scarf: hidden.joined++ % 8,
-      away: false,
+    const taken = new Set(Object.values(state.people).map((p) => p.color))
+    let color = hidden.came++ % COLORS
+    for (let i = 0; i < COLORS && taken.has(color); i++)
+      color = (color + 1) % COLORS
+    state.people[player.id] = { color, cursor: null }
+    hidden.idle[player.id] = IDLE_SECONDS
+  },
+
+  onLeave({ state, hidden, player }) {
+    for (const all of [state.people, state.penguins, hidden.idle, hidden.still])
+      delete all[player.id]
+  },
+
+  onInput({ state, hidden, player, input }) {
+    if (input.cursor !== undefined) {
+      state.people[player.id]!.cursor = input.cursor
+      hidden.still[player.id] = 0
     }
-  },
-
-  onLeave({ state, player }) {
-    delete state.penguins[player.id]
-  },
-
-  onInput({ state, player, input }) {
-    const me = state.penguins[player.id]!
-    me.dx = input.dx
-    me.dy = input.dy
-    if (!input.dash || me.dash > 0 || me.wet > 0) return
-    me.dash = DASH_EVERY
-    me.vx += Math.cos(me.look) * 420
-    me.vy += Math.sin(me.look) * 420
+    const me = state.penguins[player.id]
+    if (!input.move || !me) return
+    hidden.idle[player.id] = 0
+    me.dx = input.move.dx
+    me.dy = input.move.dy
+    if (input.move.dash) shove(me)
   },
 
   tick({ state, hidden, room, dt }) {
+    const { penguins, people } = state
     for (const player of room.players) {
-      const me = state.penguins[player.id]!
-      me.away = !player.connected
+      const person = people[player.id]!
+      hidden.idle[player.id]! += dt
+      hidden.still[player.id] = (hidden.still[player.id] ?? 0) + dt
+      if (!player.connected || hidden.still[player.id]! > CURSOR_SECONDS)
+        person.cursor = null
+      const me = penguins[player.id]
+      if (me) me.away = !player.connected
+      else if (Object.keys(penguins).length < PLACES)
+        penguins[player.id] = emerge(room.random() * 7, person.color)
+    }
+
+    // The computer makes room for people: at once when the ice is full,
+    // otherwise the next one that falls in does not come back.
+    const computers = Object.keys(penguins).filter(
+      (id) => penguins[id]!.scarf === null,
+    )
+    const count = Object.keys(penguins).length
+    if (count < COMPANY) {
+      const free = [0, 1, 2, 3, 4, 5].find((n) => !penguins[`cpu${n}`])
+      penguins[`cpu${free}`] = emerge(room.random() * 7, null)
+    } else if (count > COMPANY) {
+      const leaves =
+        computers.find((id) => penguins[id]!.wet > 0) ??
+        (count >= PLACES ? computers[0] : undefined)
+      if (leaves) delete penguins[leaves]
+    }
+
+    for (const [id, me] of Object.entries(penguins)) {
+      const alone = me.scarf === null || hidden.idle[id]! > IDLE_SECONDS
       if (me.away) me.dx = me.dy = 0
+      else if (alone && room.tick % 3 === 0) {
+        const move = steer(state, id, room.time / 1000)
+        me.dx = move.dx
+        me.dy = move.dy
+        if (move.dash) shove(me)
+      }
       me.dash = Math.max(0, me.dash - dt)
 
       if (me.wet > 0) {
@@ -91,7 +193,7 @@ export const floe = room({
         me.vx = -Math.cos(angle) * 170
         me.vy = -Math.sin(angle) * 170
         me.look = angle + Math.PI
-        room.send('all', 'jump', { id: player.id })
+        room.send('all', 'jump', { id })
         continue
       }
 
@@ -103,7 +205,7 @@ export const floe = room({
       me.y += me.vy * dt
     }
 
-    const onIce = Object.entries(state.penguins).filter(([, p]) => p.wet === 0)
+    const onIce = Object.entries(penguins).filter(([, p]) => p.wet === 0)
     for (const [i, [idA, a]] of onIce.entries())
       for (const [idB, b] of onIce.slice(i + 1)) {
         const distance = Math.hypot(b.x - a.x, b.y - a.y) || 1
@@ -132,16 +234,10 @@ export const floe = room({
       me.y *= 1.1
       me.vx = me.vy = 0
       room.send('all', 'splash', { x: me.x, y: me.y })
-      const winner = room.players.find((p) => p.id === hidden.touched[id])
+      const winner = penguins[hidden.touched[id] ?? '']
       delete hidden.touched[id]
-      if (!winner) continue
-      state.penguins[winner.id]!.pushed++
-      room.score(pushes, winner, 1)
+      if (winner) winner.pushed++
     }
+    for (const me of Object.values(penguins)) trim(me)
   },
-})
-
-export const game = gamerstack({
-  rooms: { floe },
-  leaderboards: { pushes },
 })

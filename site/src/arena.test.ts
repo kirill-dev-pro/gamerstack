@@ -1,12 +1,11 @@
 import { expect, test } from 'bun:test'
 
-import { Arena, Screen } from './arena.ts'
+import { Arena, RUNNER, Screen } from './arena.ts'
 
 // The page says that motion stays smooth on bad internet. This measures it.
 test('the same messages look smoother with Gamerstack', async () => {
   const arena = new Arena()
-  arena.runner = 'dora'
-  const screen = new Screen('dora', { delay: 90, jitter: 60 })
+  const screen = new Screen(RUNNER, { delay: 90, jitter: 60 })
   arena.show(screen)
   arena.start()
   // The match has been going on: the runner first gets out of the water.
@@ -18,7 +17,7 @@ test('the same messages look smoother with Gamerstack', async () => {
     await Bun.sleep(16)
     const frame = screen.frame(performance.now())
     for (const kind of ['raw', 'smooth'] as const) {
-      const me = frame[kind].penguins.dora!
+      const me = frame[kind].penguins[RUNNER]!
       const before = last[kind]
       if (before && me.wet === 0)
         steps[kind].push(Math.hypot(me.x - before.x, me.y - before.y))
@@ -42,5 +41,5 @@ test('a player whose internet is cut keeps the place in the match', () => {
   expect(arena.state.penguins.phone).toBeDefined()
   arena.plug('phone', true)
   expect(arena.unplugged('phone')).toBe(false)
-  expect(Object.keys(arena.state.penguins)).toHaveLength(7)
+  expect(Object.keys(arena.state.penguins)).toHaveLength(6)
 })

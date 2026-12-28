@@ -1,13 +1,18 @@
-import type { Move, State } from './arena.ts'
+import type { State } from './arena.ts'
 import type { Ctx, View } from './draw.ts'
+import type { Move } from './live.ts'
 import type { Stage } from './stage.ts'
 
-import { Arena, Screen, YOU } from './arena.ts'
+import { Arena, RUNNER, Screen, YOU } from './arena.ts'
+import { drawCursors, ownCursor } from './cursors.ts'
 import { COLOR, Effects, igloo, match, onFloe, SCARVES, waves } from './draw.ts'
 import { BODY, FLOE } from './game.ts'
+import { Live } from './live.ts'
 import { stage } from './stage.ts'
 
 export const arena = new Arena()
+export const live = new Live()
+live.cursor = ownCursor
 const seconds = (now: number) => now / 1000
 
 // ---------- the match behind the headline ----------
@@ -19,7 +24,13 @@ export function hero() {
   const place = document.querySelector<HTMLElement>('#floe')!
   const words = document.querySelector<HTMLElement>('.hero__text')!
   let view: View = { x: 0, y: 0, scale: 1 }
+  let seen = false
+  const openedAt = performance.now()
+  const nobody: State = { penguins: {}, people: {} }
 
+  /** Without anything new from the person the computer takes over again. */
+  const HANDS_MS = 4_000
+  let touchedAt = -Infinity
   let target: { x: number; y: number } | null = null
   let dash = false
   const keys = new Set<string>()
@@ -33,10 +44,16 @@ export function hero() {
     KeyA: [-1, 0],
     KeyD: [1, 0],
   }
-  const control = (): Move => {
+  const control = (): Move | null => {
+    if (keys.size > 0) touchedAt = performance.now()
+    if (performance.now() - touchedAt > HANDS_MS) return null
+    const { match } = live
+    const me = match
+      ? (match.state as State).penguins[match.me]
+      : arena.state.penguins[YOU]
+    if (!me) return null
     const shove = dash
     dash = false
-    const me = arena.state.penguins[YOU]!
     let dx = 0
     let dy = 0
     for (const key of keys) {
@@ -70,7 +87,7 @@ export function hero() {
     if (far > FLOE * 1.35) return false
     const keep = Math.min(1, (FLOE * 0.9) / (far || 1))
     target = { x: point.x * keep, y: point.y * keep }
-    arena.control = control
+    touchedAt = performance.now()
     return true
   }
   canvas.addEventListener('pointermove', (event) => {
@@ -81,19 +98,22 @@ export function hero() {
     if (aim(event as PointerEvent)) dash = true
   })
   window.addEventListener('keydown', (event) => {
-    if (!screen.active || !arena.running) return
+    if (!seen || !arena.running) return
     const element = event.target as HTMLElement
     if (element.closest('input, textarea, button, a, [contenteditable]')) return
     if (event.metaKey || event.ctrlKey || event.altKey) return
     // Arrows scroll the page until the game has been touched.
     const arrows = event.code.startsWith('Arrow') || event.code === 'Space'
-    if (arrows && !arena.control) return
+    if (arrows && touchedAt < 0) return
     if (event.code === 'Space') dash = true
     else if (event.code in DIRECTIONS) keys.add(event.code)
     else return
     if (arrows && scrollY < innerHeight / 2) event.preventDefault()
-    arena.control = control
+    touchedAt = performance.now()
   })
+  live.move = control
+  // One pair of hands: here only while there is no match with others.
+  arena.control = () => (live.match ? null : control())
   window.addEventListener('keyup', (event) => keys.delete(event.code))
   window.addEventListener('blur', () => keys.clear())
 
@@ -112,7 +132,15 @@ export function hero() {
         scale,
       }
       const t = seconds(now)
-      const { smooth, events } = screen.frame(now)
+      const mine = screen.frame(now)
+      const shared = live.frame()
+      // The ice is empty for a moment rather than full of others who vanish.
+      const alone = live.settled || now - openedAt > 2_000
+      const { state, events, me } = shared ?? {
+        state: alone ? mine.smooth : nobody,
+        events: alone ? mine.events : [],
+        me: YOU,
+      }
       effects.add(events, t)
       const said = words.getBoundingClientRect()
       waves(ctx, width, height, t, {
@@ -120,10 +148,20 @@ export function hero() {
         top: said.top - own.top - 10,
         bottom: said.bottom - own.top + 10,
       })
-      match(ctx, view, smooth, t, { me: YOU, marker: true, effects })
+      match(ctx, view, state, t, { me, marker: true, effects })
     },
-    (visible) => (visible ? arena.show(screen) : arena.hide(screen)),
+    (visible) => {
+      seen = visible
+      if (visible) arena.show(screen)
+      else arena.hide(screen)
+    },
   )
+}
+
+/** Runs with every frame, wherever on the page the reader is. */
+export function cursors() {
+  const { match } = live
+  drawCursors(match ? (match.sample() as State) : null, match?.me ?? '')
 }
 
 // ---------- one server, three screens ----------
@@ -291,7 +329,7 @@ function wire(
     }
   }
   dots(device.down, COLOR.sea, false)
-  dots(device.up, SCARVES[arena.state.penguins[device.player]!.scarf]!, true)
+  dots(device.up, SCARVES[arena.state.people[device.player]!.color]!, true)
 }
 
 function camera({ x, y, w, h }: Box, state: State, player: string): View {
@@ -378,7 +416,7 @@ function paintDevice(ctx: Ctx, box: Box, device: Device, now: number) {
 // ---------- the same messages, drawn twice ----------
 
 export function compare() {
-  const screen = new Screen('dora', { delay: 120, jitter: 60 })
+  const screen = new Screen(RUNNER, { delay: 120, jitter: 60 })
   const slider = document.querySelector<HTMLInputElement>('#internet')!
   const set = () => {
     const bad = Number(slider.value) / 100
@@ -406,7 +444,7 @@ export function compare() {
     const trail: Trail = []
     const paint = ({ ctx, width, height }: Stage, now: number) => {
       const state = once(now)[kind]
-      const me = state.penguins.dora
+      const me = state.penguins[RUNNER]
       if (!me) return
       const t = seconds(now)
       const view = {
@@ -438,12 +476,11 @@ export function compare() {
       else if (me.x !== last?.x || me.y !== last.y)
         trail.push({ x: me.x, y: me.y, at: t })
       while (trail[0] && t - trail[0].at > LONG) trail.shift()
-      match(ctx, view, state, t, { me: 'dora', marker: true, marks })
+      match(ctx, view, state, t, { me: RUNNER, marker: true, marks })
     }
     stage(id, paint, (visible) => {
       trail.length = 0
       if (kind !== 'raw') return
-      arena.runner = visible ? 'dora' : null
       if (visible) arena.show(screen)
       else arena.hide(screen)
     })

@@ -37,6 +37,7 @@ const game = gamerstack({
   rooms: { field },
   leaderboards: { clicks },
   data: { visits },
+  origins: ['https://my.site'],
 })
 
 const servers: GameServer[] = []
@@ -180,6 +181,15 @@ test('other sites, other people and other files stay out', async () => {
     (await get('/_gamer/ws', { ...upgrade, origin: 'https://evil.test' }))
       .status,
   ).toBe(403)
+  // One that is allowed gets as far as the protocol.
+  const elsewhere = new WebSocket(new URL('/_gamer/ws', url), {
+    headers: { origin: 'https://my.site' },
+  } as never)
+  await new Promise((done, fail) => {
+    elsewhere.onopen = done
+    elsewhere.onerror = fail
+  })
+  elsewhere.close()
   expect((await get('/_gamer/ws')).status).toBe(426)
   expect((await get('/_gamer/status')).status).toBe(404)
   expect(

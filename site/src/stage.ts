@@ -69,6 +69,9 @@ export function stage(
 }
 
 let playing = false
+/** Runs with every frame. */
+let always = () => {}
+export const everyFrame = (fn: () => void) => void (always = fn)
 
 /** Paints what is in sight; `once` also when the page is paused. */
 export function draw(once = false): void {
@@ -82,6 +85,7 @@ export function play(on: boolean): void {
   const next = () => {
     if (!playing) return
     draw()
+    always()
     requestAnimationFrame(next)
   }
   if (on) requestAnimationFrame(next)

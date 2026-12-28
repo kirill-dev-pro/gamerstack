@@ -2,7 +2,8 @@
 // messages and the smoothing are the ones of the package; only the wire between
 // them is replaced, by a queue that is as slow as we want it to be.
 import type { ServerFrame } from '../../packages/gamerstack/src/protocol.ts'
-import type { Penguin } from './game.ts'
+import type { State } from './game.ts'
+import type { Move } from './live.ts'
 
 import { Interpolator } from '../../packages/gamerstack/src/interpolation.ts'
 import { applyPatch } from '../../packages/gamerstack/src/patch.ts'
@@ -11,18 +12,18 @@ import { Scheduler } from '../../packages/gamerstack/src/scheduler.ts'
 import { jog, steer } from './bots.ts'
 import { floe } from './game.ts'
 
-export type State = { penguins: Record<string, Penguin> }
-export type Move = { dx: number; dy: number; dash?: boolean }
+export type { State }
 export type GameEvent = { name: string; data: unknown }
 
 export const YOU = 'you'
-export const PLAYERS = [YOU, 'phone', 'tablet', 'dora', 'emil', 'fritz', 'gail']
+export const RUNNER = 'runner'
+const PLAYERS = [YOU, 'phone', 'tablet', RUNNER]
 
 export type Wire = { delay: number; jitter: number }
 
 /** One browser that watches the match as one of the players. */
 export class Screen {
-  state: State = { penguins: {} }
+  state: State = { penguins: {}, people: {} }
   active = false
   /** For the drawing of the wires. */
   onSent: ((arrives: number) => void) | null = null
@@ -86,14 +87,12 @@ export class Screen {
 }
 
 export class Arena {
-  /** What the visitor wants to do; null until they touch the game. */
-  control: (() => Move) | null = null
+  /** What the visitor wants to do; null when they do nothing. */
+  control: () => Move | null = () => null
   onMove: ((player: string, arrives: number) => void) | null = null
   onTick: (() => void) | null = null
   /** How long a move of this player travels. */
   uplink = new Map<string, number>()
-  /** Who is running laps instead of fighting. */
-  runner: string | null = null
   #screens = new Set<Screen>()
   #moves: { at: number; player: string; move: Move }[] = []
   #unplugged = new Set<string>()
@@ -175,18 +174,20 @@ export class Arena {
     for (const [i, player] of PLAYERS.entries()) {
       if ((this.#ticks + i) % 3 !== 0 || this.#unplugged.has(player)) continue
       const move =
-        player === YOU && this.control
-          ? this.control()
-          : player === this.runner
-            ? jog(this.state, player)
-            : steer(this.state, player, this.#ticks / 30 + i * 2, this.runner)
+        player === RUNNER
+          ? jog(this.state, player)
+          : player === YOU
+            ? this.control()
+            : steer(this.state, player, this.#ticks / 30 + i * 2)
+      // Without moves the room itself plays for them.
+      if (!move) continue
       const at = now + (this.uplink.get(player) ?? 0)
       this.#moves.push({ at, player, move })
       if (now > 0) this.onMove?.(player, at)
     }
     this.#moves = this.#moves.filter(({ at, player, move }) => {
       if (at > now) return true
-      if (!this.#unplugged.has(player)) this.#room.input(player, move)
+      if (!this.#unplugged.has(player)) this.#room.input(player, { move })
       return false
     })
     this.#ticks++

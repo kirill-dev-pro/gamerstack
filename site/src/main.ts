@@ -1,14 +1,22 @@
 import '@fontsource-variable/climate-crisis'
 import '@fontsource-variable/gabarito'
 import './style.css'
-import { arena, compare, devices, hero } from './scenes.ts'
-import { draw, play } from './stage.ts'
+import { arena, compare, cursors, devices, hero, live } from './scenes.ts'
+import { draw, everyFrame, play } from './stage.ts'
 import { vignettes } from './vignettes.ts'
 
 hero()
 devices()
 compare()
 vignettes()
+everyFrame(cursors)
+
+const online = document.querySelector<HTMLElement>('#online')!
+live.onPeople = (count) => {
+  online.hidden = count === null
+  online.textContent = `${count} online`
+  if (count === null) cursors()
+}
 
 // ---------- motion can be stopped, and starts stopped for who asked ----------
 
@@ -21,6 +29,8 @@ function apply() {
   if (on) arena.start()
   else arena.stop()
   play(on)
+  if (wanted) live.want(on)
+  else live.quit()
   pause.textContent = wanted ? 'Pause' : 'Play'
 }
 pause.addEventListener('click', () => {
