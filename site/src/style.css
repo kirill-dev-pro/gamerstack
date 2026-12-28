@@ -390,20 +390,188 @@ figcaption {
   color: #fff;
 }
 .tanks .lead {
-  margin-bottom: 34px;
   color: #fff;
 }
-.tanks__in {
+.tanks__text {
   display: grid;
-  grid-template-columns: minmax(0, 0.8fr) minmax(0, 1fr);
-  gap: clamp(30px, 5vw, 90px);
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+  gap: 20px clamp(30px, 5vw, 90px);
+  align-items: end;
+}
+.tanks__text .lead {
+  margin: 0 0 0.3em;
+}
+.tanks__links {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 14px 40px;
+  margin-top: 48px;
+  font-size: 22px;
+  font-weight: 600;
+}
+
+/* An old computer: nothing on its screen has a round corner. */
+.pc {
+  width: min(1080px, 100%);
+  margin: 64px auto 0;
+}
+.pc__case {
+  padding: clamp(12px, 3.2vw, 44px) clamp(12px, 3.2vw, 44px) 0;
+  border-radius: clamp(22px, 3vw, 42px);
+  background: #f2e6cd;
+  box-shadow: inset 0 -14px 0 #d9c8a4;
+}
+.pc__screen {
+  position: relative;
+  overflow: hidden;
+  border: clamp(6px, 1.3vw, 18px) solid #2b2a33;
+  border-radius: clamp(14px, 2vw, 28px);
+  background: #000;
+  font:
+    16px/1.5 'Press Start 2P',
+    monospace;
+}
+.pc__screen canvas {
+  height: auto;
+  image-rendering: pixelated;
+}
+/* The lines of the tube. */
+.pc__screen::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: repeating-linear-gradient(#0000 0 2px, #0003 2px 4px);
+  pointer-events: none;
+}
+.pc__menu {
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
   align-items: center;
+  justify-content: center;
+  gap: 16px;
+  background: #0006;
 }
-.tanks h2 {
-  font-size: clamp(44px, 5.8vw, 92px);
+.pc__menu[hidden] {
+  display: none;
 }
-.tanks canvas {
-  aspect-ratio: 560 / 320;
+.pc__menu input,
+.pc__menu button {
+  width: min(17em, 80%);
+  min-height: 56px;
+  border: 0;
+  border-radius: 0;
+  font: inherit;
+  text-align: center;
+}
+.pc__menu input {
+  background: #000;
+  color: #ff5;
+}
+.pc__menu input::placeholder {
+  color: #aaa;
+  opacity: 1;
+}
+.pc__menu button {
+  background: #ff5;
+  color: #000;
+  font-size: 24px;
+}
+.pc__menu button:hover {
+  background: #fff;
+}
+.pc__menu p {
+  padding: 4px 12px;
+  background: #000;
+  color: #f55;
+}
+.pc__menu p:empty {
+  display: none;
+}
+.pc__chin {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: clamp(64px, 8vw, 96px);
+  padding: 0 8px 14px;
+  color: var(--ink);
+  font-size: 20px;
+  font-weight: 600;
+}
+.pc__chin p {
+  margin-right: auto;
+}
+.pc__chin button {
+  min-height: 46px;
+  padding: 0 18px;
+  border: 0;
+  border-radius: 10px;
+  background: #d9c8a4;
+  font-weight: 600;
+}
+.pc__chin button[hidden] {
+  display: none;
+}
+.pc__chin button:hover {
+  background: #cbb78e;
+}
+.pc__chin i {
+  width: 34px;
+  height: 14px;
+  margin-left: 14px;
+  border-radius: 4px;
+  background: #35c94f;
+}
+.pc__foot {
+  width: 46%;
+  height: clamp(24px, 4vw, 52px);
+  margin: 0 auto;
+  background: #d9c8a4;
+  clip-path: polygon(12% 0, 88% 0, 100% 100%, 0 100%);
+}
+.pad {
+  display: none;
+}
+@media (pointer: coarse) {
+  .pad:not([hidden]) {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-top: 20px;
+  }
+  /* The thumbs need the room. */
+  .fighting .pc__foot,
+  .fighting .online {
+    display: none;
+  }
+}
+.pad__cross,
+.pad__fire {
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.pad__cross {
+  width: 176px;
+  height: 176px;
+  background:
+    linear-gradient(var(--ink), var(--ink)) center / 100% 34% no-repeat,
+    linear-gradient(var(--ink), var(--ink)) center / 34% 100% no-repeat;
+}
+.pad__fire {
+  width: 124px;
+  height: 124px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--beak);
+  font-size: 26px;
+  font-weight: 800;
+}
+.pad__fire:active {
+  background: #fff;
 }
 
 .cursors {
@@ -500,7 +668,7 @@ footer nav {
   }
   .compare__pair,
   .parts,
-  .tanks__in {
+  .tanks__text {
     grid-template-columns: minmax(0, 1fr);
   }
   .compare canvas {

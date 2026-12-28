@@ -2,35 +2,50 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, viewport-fit=cover"
+    />
     <title>Tanks</title>
+    <meta
+      name="description"
+      content="Protect the disk from the computer's tanks, together with whoever is here."
+    />
+    <meta name="theme-color" content="#000000" />
     <link rel="stylesheet" href="/src/style.css" />
   </head>
   <body>
-    <canvas id="field"></canvas>
-    <aside>
-      <h1>Tanks</h1>
-      <ol id="scores"></ol>
-      <h2>Most kills</h2>
-      <ol id="records"></ol>
-      <p id="invite"></p>
-    </aside>
+    <main>
+      <canvas
+        id="field"
+        role="img"
+        aria-label="A battlefield of bricks with a disk at the bottom."
+      ></canvas>
+      <form id="menu">
+        <label>
+          <span>Your name</span>
+          <input id="name" maxlength="24" autocomplete="off" />
+        </label>
+        <button type="submit" value="play">Play</button>
+        <button type="submit" value="private">Friends only</button>
+        <p id="problem" role="alert"></p>
+        <p class="how">
+          <span class="keys">Arrows drive, space shoots.</span>
+          Protect the disk.
+        </p>
+        <ol id="records"></ol>
+      </form>
+    </main>
+    <div class="pad" id="pad" hidden>
+      <div class="cross" id="cross" aria-label="Drive"></div>
+      <button class="fire" id="fire" type="button">Fire</button>
+    </div>
+    <nav id="bar" hidden>
+      <button id="invite" type="button">Invite</button>
+      <button id="sound" type="button">Sound off</button>
+      <button id="leave" type="button">Leave</button>
+    </nav>
     <p id="notice" role="status"></p>
-    <form id="start">
-      <h1>Tanks</h1>
-      <label>
-        Your name
-        <input id="name" maxlength="24" autocomplete="off" autofocus />
-      </label>
-      <label>
-        Room code, to join friends
-        <input id="code" maxlength="5" autocomplete="off" />
-      </label>
-      <button type="submit" value="play">Play</button>
-      <button type="submit" value="private">Play with friends only</button>
-      <p>Move with WASD or the arrows, aim with the mouse, hold to shoot.</p>
-      <p id="problem" role="alert"></p>
-    </form>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

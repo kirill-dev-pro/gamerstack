@@ -251,18 +251,64 @@
       </section>
 
       <section class="tanks" data-part>
-        <div class="wide tanks__in">
-          <div>
-            <h2>Try a finished one</h2>
+        <div class="wide">
+          <div class="tanks__text">
+            <h2>Play a finished one right here</h2>
             <p class="lead">
-              Tanks, for up to 16 people, runs on Gamerstack and is online now.
-              Bring a friend: there are no computer players in it.
+              Protect the disk from the computer's tanks. Everybody who presses
+              Play joins the same battle, up to eight at a time.
             </p>
-            <a class="button" href="https://tanks-eqje.vps.kcrz.dev"
-              >Play tanks</a
-            >
           </div>
-          <canvas id="draw-wait" aria-hidden="true"></canvas>
+          <div class="tanks__set" id="tanks-set">
+            <div class="pc">
+              <div class="pc__case">
+                <div class="pc__screen">
+                  <canvas
+                    id="tanks-game"
+                    role="img"
+                    aria-label="Tanks in a field of bricks, drawn in big pixels. The computer attacks a disk, people protect it."
+                  ></canvas>
+                  <form class="pc__menu" id="tanks-menu">
+                    <input
+                      id="tanks-name"
+                      maxlength="24"
+                      autocomplete="off"
+                      placeholder="Your name"
+                      aria-label="Your name"
+                    />
+                    <button type="submit">Play</button>
+                    <p id="tanks-problem" role="alert"></p>
+                  </form>
+                </div>
+                <div class="pc__chin">
+                  <p id="tanks-how">
+                    <span class="mouse">Arrows drive, space shoots.</span>
+                  </p>
+                  <button id="tanks-sound" type="button" hidden>
+                    Sound off
+                  </button>
+                  <button id="tanks-leave" type="button" hidden>Leave</button>
+                  <i aria-hidden="true"></i>
+                </div>
+              </div>
+              <div class="pc__foot" aria-hidden="true"></div>
+            </div>
+            <div class="pad" id="tanks-pad" hidden>
+              <div class="pad__cross" id="tanks-cross" aria-label="Drive"></div>
+              <button class="pad__fire" id="tanks-fire" type="button">
+                Fire
+              </button>
+            </div>
+          </div>
+          <p class="tanks__links">
+            <a href="https://tanks-eqje.vps.kcrz.dev"
+              >Open it on a full screen</a
+            >
+            <a
+              href="https://github.com/kirill-dev-pro/gamerstack/tree/main/examples/tanks/src"
+              >Read its source</a
+            >
+          </p>
         </div>
       </section>
     </main>

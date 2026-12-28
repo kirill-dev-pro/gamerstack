@@ -1,14 +1,17 @@
 import '@fontsource-variable/climate-crisis'
 import '@fontsource-variable/gabarito'
+import '@fontsource/press-start-2p'
 import './style.css'
 import { arena, compare, cursors, devices, hero, live } from './scenes.ts'
 import { draw, everyFrame, play } from './stage.ts'
+import { tanks } from './tanks.ts'
 import { vignettes } from './vignettes.ts'
 
 hero()
 devices()
 compare()
 vignettes()
+const computer = tanks()
 everyFrame(cursors)
 
 const online = document.querySelector<HTMLElement>('#online')!
@@ -29,6 +32,7 @@ function apply() {
   if (on) arena.start()
   else arena.stop()
   play(on)
+  computer.run(on, wanted)
   if (wanted) live.want(on)
   else live.quit()
   pause.textContent = wanted ? 'Pause' : 'Play'

@@ -24,6 +24,7 @@
     "examples/tanks": {
       "name": "tanks",
       "dependencies": {
+        "@fontsource/press-start-2p": "^6.0.0",
         "gamerstack": "workspace:*",
         "valibot": "^1.4.2",
       },
@@ -57,6 +58,7 @@
       "dependencies": {
         "@fontsource-variable/climate-crisis": "^6.0.1",
         "@fontsource-variable/gabarito": "^6.0.0",
+        "@fontsource/press-start-2p": "^6.0.0",
         "gamerstack": "workspace:*",
         "valibot": "^1.4.2",
       },
@@ -71,6 +73,8 @@
     "@fontsource-variable/climate-crisis": ["@fontsource-variable/climate-crisis@6.0.1", "", {}, "sha512-NQ06tQKlpXZ4Zjm80g2SmheSRG1ehPE7IvRxU2rggfhjK5I5v29PunEnB1A+Qr1r9d6LBdnrD9trWyKHr9Oszg=="],
 
     "@fontsource-variable/gabarito": ["@fontsource-variable/gabarito@6.0.0", "", {}, "sha512-IN/BAAkPkBMyVUvlE+abc/rVHFctQQgOViJtjvDubX369nPmrybDFkXvW9r64W+aVgm+E8Xwr6l3HLo9U6+auA=="],
+
+    "@fontsource/press-start-2p": ["@fontsource/press-start-2p@6.0.0", "", {}, "sha512-4xZ+lrIyzPSVJQgDDFPBzlDjkdw97XZfw/lEYdX3CXbNYcntlcApcTdNbGLvWa6FPP5EywfxIKR5SxoD40KV+w=="],
 
     "@libsql/client": ["@libsql/client@0.18.0", "", { "dependencies": { "@libsql/core": "^0.18.0", "@libsql/hrana-client": "^0.10.0", "js-base64": "^3.7.5", "libsql": "^0.5.28", "promise-limit": "^2.7.0" } }, "sha512-zMCCo58vv7w27j7+cnt/GW+X6/Rih6cHZ86PKi0AxCMOqMfrVgG9OZ5lW2bDMJhSeOjsv2szH2nJF3A9l36UmA=="],
 

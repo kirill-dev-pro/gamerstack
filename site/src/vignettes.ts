@@ -187,22 +187,9 @@ function clock(ctx: Ctx, t: number) {
   }
 }
 
-function wait(ctx: Ctx, t: number) {
-  iceFloe(ctx, 280, 178, 176, t, 2)
-  // Looks one way, then the other, then waves at the reader.
-  const turn = ease(t, 1, 1.5) - 2 * ease(t, 2.6, 3.2) + ease(t, 4.2, 4.7)
-  const wave = ease(t, 4.7, 5) * (1 - ease(t, 7, 7.4))
-  penguin(ctx, 280, 214, 1.35, {
-    look: Math.PI / 2 - turn * 1.3,
-    scarf: SCARVES[0]!,
-    cheer: wave * (0.75 + Math.sin(t * 12) * 0.25),
-  })
-}
-
 export function vignettes() {
   scene('#draw-invite', 7, invite)
   scene('#draw-scores', 8, podium)
   scene('#draw-server', 5.6, referee)
   scene('#draw-clock', 7.4, clock)
-  scene('#draw-wait', 8, wait)
 }

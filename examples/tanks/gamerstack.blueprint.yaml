@@ -10,7 +10,7 @@ application:
 game:
   rooms:
     - name: arena
-      maxPlayers: 16
+      maxPlayers: 8
       tickRate: 30
     - name: floe
       maxPlayers: 60

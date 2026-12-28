@@ -36,7 +36,10 @@ so a change there can change the page. The prompt on it has to match what
 Visitors of the page play with each other: `site/src/game.ts` is a room of the
 demo server (`examples/tanks/src/demo.ts`, one server for the tanks and the
 page), and carries the cursors and the number of people too. Without the server
-the page plays alone. Try it with `bun run server` and `bun run dev` in `site`.
+the page plays alone. The old computer near its end runs `examples/tanks`: the
+computer against itself until somebody presses Play, then the room `arena` of
+the same server. Drawing, controls and sound come from `examples/tanks/src`, so
+a change there changes both pages. Try it with `bun run server` and `bun run dev` in `site`.
 
 A push to main deploys the page (`site.yml`) and publishes the package when its
 version is ahead of npm (`publish.yml`, trusted publishing).

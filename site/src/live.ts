@@ -9,7 +9,7 @@ import type { demo } from './demo.ts'
 import type { Cursor, State } from './game.ts'
 
 type Demo = typeof demo
-const SERVER =
+export const SERVER =
   import.meta.env.VITE_GAME_SERVER ??
   (import.meta.env.DEV
     ? 'http://localhost:3710'
