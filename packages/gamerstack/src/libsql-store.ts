@@ -1,9 +1,11 @@
 // Records in SQLite: a local file in development, Turso or a libSQL server
 // in production.
-import type { Client, InStatement } from '@libsql/client'
+import type { Client, InStatement, Row } from '@libsql/client'
 
 import type { Leaderboard } from './game.ts'
 import type { ScoreRow, Store, WriteBatch } from './records.ts'
+
+import { isLostConnection } from './lost-connection.ts'
 
 const TABLES = [
   `CREATE TABLE IF NOT EXISTS gamer_players (
@@ -34,6 +36,7 @@ const TABLES = [
   )`,
 ]
 const KEEP_FLUSHES_MS = 24 * 60 * 60_000
+const READ_AGAIN_MS = 100
 
 function mergeSql({ keep, order }: Leaderboard): string {
   if (keep === 'latest') return 'excluded.value'
@@ -67,7 +70,7 @@ export class LibsqlStore implements Store {
   }
 
   async loadData(playerId: string): Promise<Map<string, string>> {
-    const { rows } = await this.client.execute({
+    const rows = await this.#read({
       sql: 'SELECT name, value FROM gamer_data WHERE player_id = ?',
       args: [playerId],
     })
@@ -115,7 +118,7 @@ export class LibsqlStore implements Store {
     order: Leaderboard['order'],
     limit: number,
   ): Promise<ScoreRow[]> {
-    const { rows } = await this.client.execute({
+    const rows = await this.#read({
       sql: `SELECT s.player_id, s.value, p.name FROM gamer_scores s
         JOIN gamer_players p ON p.id = s.player_id
         WHERE s.board = ?
@@ -131,15 +134,29 @@ export class LibsqlStore implements Store {
   }
 
   async ping(): Promise<void> {
-    await this.client.execute('SELECT 1')
+    await this.#read('SELECT 1')
   }
 
   async close(): Promise<void> {
     this.client.close()
   }
 
+  /**
+   * Once more after a lost connection. Only for statements that change
+   * nothing: a write may have arrived although its answer did not.
+   */
+  async #read(statement: InStatement): Promise<Row[]> {
+    try {
+      return (await this.client.execute(statement)).rows
+    } catch (error) {
+      if (!isLostConnection(error)) throw error
+      await Bun.sleep(READ_AGAIN_MS)
+      return (await this.client.execute(statement)).rows
+    }
+  }
+
   async #applied(id: string): Promise<boolean> {
-    const { rows } = await this.client.execute({
+    const rows = await this.#read({
       sql: 'SELECT 1 FROM gamer_flushes WHERE id = ?',
       args: [id],
     })

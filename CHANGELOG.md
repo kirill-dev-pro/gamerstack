@@ -1,5 +1,14 @@
 # Changelog
 
+## [Unreleased]
+
+- A read from the database is sent once more when the connection is lost
+  (`ECONNRESET`, 502 and the like): leaderboards, a player's saved data,
+  readiness. A leaderboard used to answer 503 at once. Writes were already safe
+  to repeat.
+- `gamerstack dev --lag` keeps the order of messages: now and then one overtook
+  the one before it, and the server ended on an older input.
+
 ## [0.2.0] - 2026-12-28
 
 - `gamerstack new <directory>` writes a small complete game: rounds, computer

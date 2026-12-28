@@ -338,11 +338,15 @@ function lagged(
 ): (value: string) => boolean {
   if (!network || network.lagMs + network.jitterMs <= 0) return pass
   let last = 0
+  // Timers a fraction of a millisecond apart may fire in the other order, so
+  // each one passes on whatever is first in line.
+  const line: string[] = []
   return (value) => {
     // Half of the lag each way.
     const delay = (network.lagMs + Math.random() * network.jitterMs) / 2
     last = Math.max(last, performance.now() + delay)
-    setTimeout(() => pass(value), last - performance.now())
+    line.push(value)
+    setTimeout(() => pass(line.shift()!), last - performance.now())
     return true
   }
 }
