@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [0.2.1] - 2026-12-28
 
 - A read from the database is sent once more when the connection is lost
   (`ECONNRESET`, 502 and the like): leaderboards, a player's saved data,
