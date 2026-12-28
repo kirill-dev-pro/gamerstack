@@ -8,10 +8,13 @@ import type { Game } from './game.ts'
 
 import { BLUEPRINT_FILE, gameBlueprint, renderBlueprint } from './blueprint.ts'
 import { runBots } from './bots.ts'
+import { createGame, installSkills } from './create.ts'
 import { serveGame } from './server.ts'
 
 const HELP = `gamerstack <command>
 
+  new <directory>      Write a small game that runs, with instructions for agents
+  skills [--check]     Bring those instructions in .agents/skills to this version
   dev      Run the game with live reload: --port 5173, --lag 120, --jitter 30 (ms)
   build    Build the client into dist/client and write gamerstack.blueprint.yaml
   blueprint [--check]  Write the file the host reads, or say whether it is current
@@ -139,7 +142,39 @@ async function serve(development: boolean): Promise<void> {
   if (!development) console.log(`[gamerstack] listening on ${server.port}`)
 }
 
+/** Another game on this port would answer in place of this one. */
+function assertPortFree(): void {
+  try {
+    // The address the game server listens on; another one could be free.
+    const probe = Bun.serve({
+      port: DEV_SERVER_PORT,
+      hostname: '0.0.0.0',
+      fetch: () => new Response(),
+    })
+    void probe.stop(true)
+  } catch {
+    fail(
+      `port ${DEV_SERVER_PORT} is taken: stop the other \`gamerstack dev\` first`,
+    )
+  }
+}
+
+/** A page that opens before the game server is up cannot join. */
+async function gameServerUp(): Promise<void> {
+  const until = Date.now() + 10_000
+  while (Date.now() < until) {
+    try {
+      await fetch(`http://127.0.0.1:${DEV_SERVER_PORT}/api/health`)
+      return
+    } catch {
+      await Bun.sleep(25)
+    }
+  }
+  // A mistake in the game; it is printed above, and saving a fix starts it.
+}
+
 async function dev(): Promise<void> {
+  assertPortFree()
   const { createServer } = await import('vite')
   // A process of its own, so a change to the game starts it from scratch.
   const child = Bun.spawn(
@@ -163,6 +198,7 @@ async function dev(): Promise<void> {
       },
     },
   })
+  await gameServerUp()
   await vite.listen()
   vite.printUrls()
   const stop = () => {
@@ -203,8 +239,38 @@ async function bots(): Promise<void> {
   process.exit(0)
 }
 
+async function create(): Promise<void> {
+  const target = positionals[1]
+  if (!target) fail('say where: gamerstack new my-game')
+  try {
+    const directory = await createGame(target, await packageVersion())
+    console.log(`[gamerstack] wrote a game into ${directory}
+
+  cd ${target}
+  bun install
+  bun run dev
+
+Agents: read .agents/skills/gamerstack/SKILL.md there first.`)
+  } catch (error) {
+    fail((error as Error).message)
+  }
+}
+
+async function skills(): Promise<void> {
+  const changed = await installSkills(process.cwd(), { check: values.check })
+  if (values.check && changed.length > 0)
+    fail(`run gamerstack skills, these are out of date: ${changed.join(', ')}`)
+  console.log(
+    changed.length > 0
+      ? `[gamerstack] wrote ${changed.join(', ')}`
+      : '[gamerstack] the instructions for agents are current',
+  )
+}
+
 const command = positionals[0]
 if (values.help || !command) console.log(HELP)
+else if (command === 'new') await create()
+else if (command === 'skills') await skills()
 else if (command === 'dev') await dev()
 else if (command === 'serve-dev') await serve(true)
 else if (command === 'start') await serve(false)

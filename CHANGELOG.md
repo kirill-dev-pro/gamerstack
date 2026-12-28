@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.2.0] - 2026-12-28
+
+- `gamerstack new <directory>` writes a small complete game: rounds, computer
+  players, touch and keyboard, invites by a link, a leaderboard and tests
+  (`examples/starter`).
+- A skill for coding agents, from an idea to a link friends can play at. `new`
+  installs it, `gamerstack skills` updates it and `--check` compares.
+
 ## [0.1.1] - 2026-12-28
 
 - `/api/readiness`: the running commit and whether the database answers. Unknown

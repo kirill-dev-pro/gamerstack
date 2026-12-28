@@ -4,8 +4,24 @@ Multiplayer browser games on Bun. You write the rules of the game; Gamerstack
 runs the rooms, a steady server tick, the network, guests, saves and
 leaderboards.
 
-Early: 0.1, and the API may change. Install it with `bun add gamerstack`, and
-`bun add -d vite` for the client build.
+```sh
+bunx gamerstack@latest new my-game
+cd my-game && bun install && bun run dev
+```
+
+This writes a small game that runs, for you or your agent to change. Tell the
+agent what to make:
+
+> Make a multiplayer game where penguins push each other off an ice floe, and
+> put it online. Start with `bunx gamerstack@latest new penguins` and read the
+> skill it installs.
+
+The skill (`.agents/skills/gamerstack`) covers the rules, the page, how to try a
+game with two players, and putting it online. In a game that exists already,
+`bunx gamerstack skills` installs or updates it.
+
+Early: the API may change. Without the starter, install `bun add gamerstack` and
+`bun add -d vite`.
 
 ```ts
 // src/game.ts
@@ -64,11 +80,14 @@ match.sample() // the state for this frame, motion made smooth
 await client.leaderboard('steps')
 ```
 
-`examples/tanks` is a complete game for 16 players.
+`examples/starter` is the game that `gamerstack new` writes, and
+`examples/tanks` a larger one for 16 players.
 
 ## Commands
 
 ```sh
+gamerstack new my-game       # a game to start from
+gamerstack skills            # the instructions for agents, in this version
 gamerstack dev               # live reload; add --lag 120 --jitter 30 for a bad network
 gamerstack build             # the client, into dist/client, and gamerstack.blueprint.yaml
 gamerstack start             # serve the built game on PORT

@@ -1,6 +1,6 @@
 {
   "name": "gamerstack",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "Multiplayer browser games on Bun: rooms, a steady server tick, state sync, guests, saves and leaderboards from one declaration.",
   "keywords": [
     "bun",
@@ -21,6 +21,8 @@
   },
   "files": [
     "dist",
+    "skills",
+    "template",
     "README.md",
     "LICENSE"
   ],
@@ -52,7 +54,7 @@
     }
   },
   "scripts": {
-    "build": "rm -rf dist && tsc -p tsconfig.build.json && chmod +x dist/cli.js",
+    "build": "rm -rf dist && tsc -p tsconfig.build.json && chmod +x dist/cli.js && bun ../../scripts/template.ts",
     "prepack": "bun run build",
     "typecheck": "tsc --noEmit"
   },

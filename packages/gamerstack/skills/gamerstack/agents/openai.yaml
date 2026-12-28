@@ -1,0 +1,4 @@
+interface:
+  display_name: 'Make a multiplayer game'
+  short_description: 'From an idea to a link friends can play at'
+  default_prompt: 'Use $gamerstack to make a multiplayer browser game and put it online.'

@@ -7,3 +7,7 @@ dist
 .env.*
 .gamerstack/
 .tmp/
+# Copied from examples/starter by the build.
+packages/gamerstack/template/
+# The starter is copied, never deployed.
+examples/starter/gamerstack.blueprint.yaml

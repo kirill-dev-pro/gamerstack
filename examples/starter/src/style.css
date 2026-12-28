@@ -1,0 +1,147 @@
+:root {
+  color-scheme: dark;
+  font:
+    17px/1.45 system-ui,
+    sans-serif;
+  color: #f4f7fb;
+  background: #101826;
+}
+* {
+  box-sizing: border-box;
+}
+[hidden] {
+  display: none !important;
+}
+body {
+  margin: 0;
+  height: 100dvh;
+  overflow: hidden;
+  /* A drag steers the game; it must not scroll, zoom or select. */
+  touch-action: none;
+  user-select: none;
+}
+canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+h1,
+h2,
+p,
+ol {
+  margin: 0;
+  padding: 0;
+}
+h1 {
+  font-size: 2.25rem;
+  line-height: 1.1;
+}
+h2 {
+  font-size: 1rem;
+}
+li {
+  display: flex;
+  justify-content: space-between;
+  gap: 1.5rem;
+  font-variant-numeric: tabular-nums;
+}
+li span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+input,
+button {
+  width: 100%;
+  min-height: 3rem;
+  padding: 0 1rem;
+  border: 0;
+  border-radius: 0.75rem;
+  font: inherit;
+  color: inherit;
+  background: #2b3d5c;
+}
+button {
+  font-weight: 650;
+  cursor: pointer;
+}
+:focus-visible {
+  outline: 3px solid #ffffff;
+  outline-offset: 2px;
+}
+#play {
+  color: #101826;
+  background: #ffd23f;
+}
+#menu {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  display: grid;
+  gap: 0.9rem;
+  width: min(23rem, calc(100% - 2rem));
+  height: fit-content;
+  max-height: calc(100% - 2rem);
+  overflow: auto;
+  padding: 1.75rem;
+  border-radius: 1.25rem;
+  background: #18243a;
+}
+label {
+  display: grid;
+  gap: 0.3rem;
+}
+.hint {
+  color: #a9b8cf;
+}
+#problem {
+  color: #ffb4a8;
+}
+#problem:empty {
+  display: none;
+}
+#hud {
+  pointer-events: none;
+}
+#clock {
+  position: fixed;
+  inset: calc(0.75rem + env(safe-area-inset-top)) 0 auto;
+  font-size: 1.75rem;
+  font-weight: 750;
+  text-align: center;
+  text-shadow: 0 2px 6px #101826;
+}
+#clock.results {
+  inset: 40% 1rem auto;
+  font-size: 2.5rem;
+  line-height: 1.15;
+}
+#scores {
+  position: fixed;
+  top: calc(1rem + env(safe-area-inset-top));
+  left: 1rem;
+  max-width: 13rem;
+  padding: 0.6rem 0.9rem;
+  border-radius: 0.75rem;
+  font-weight: 650;
+  background: #101826b3;
+}
+#invite {
+  position: fixed;
+  /* The bottom corners are for the thumbs. */
+  top: calc(1rem + env(safe-area-inset-top));
+  right: 1rem;
+  width: auto;
+  pointer-events: auto;
+}
+#notice {
+  position: fixed;
+  inset: auto 1rem calc(1.5rem + env(safe-area-inset-bottom));
+  text-align: center;
+  pointer-events: none;
+}
+@media (max-width: 700px) {
+  #scores {
+    font-size: 0.85rem;
+  }
+}

@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, viewport-fit=cover"
+    />
+    <title>Coin Rush</title>
+    <meta
+      name="description"
+      content="Grab more coins than everybody else in 45 seconds."
+    />
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <canvas id="field"></canvas>
+
+    <div id="hud" hidden>
+      <p id="clock"></p>
+      <ol id="scores"></ol>
+      <button id="invite" type="button">Invite friends</button>
+    </div>
+    <p id="notice" role="status"></p>
+
+    <form id="menu">
+      <h1>Coin Rush</h1>
+      <p>Grab more coins than everybody else in 45 seconds.</p>
+      <label>
+        Your name
+        <input id="name" maxlength="16" autocomplete="off" />
+      </label>
+      <button id="play" type="submit">Play</button>
+      <button id="private" type="submit" value="private">
+        Play with friends only
+      </button>
+      <p id="problem" role="alert"></p>
+      <p class="hint">Arrows or WASD. On a phone, drag anywhere.</p>
+      <section id="best" hidden>
+        <h2>Most coins in a round</h2>
+        <ol id="records"></ol>
+      </section>
+    </form>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

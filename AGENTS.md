@@ -22,6 +22,11 @@ and its milestones are in the Bunderhost repository,
 - `telemetry.ts` — reports to Bunderhost. Metric names are a closed list there: a
   new one has to be deployed there first.
 - `records.ts`, `libsql-store.ts` — saves and leaderboards.
+- `create.ts` — `gamerstack new` and `gamerstack skills`.
+
+`packages/gamerstack/skills/gamerstack` is what agents of game authors read, and
+`examples/starter` the game they start from; the build copies it to
+`packages/gamerstack/template`. A change of the API or of a limit changes both.
 
 `Dockerfile.bunderhost` deploys `examples/tanks` on Bunderhost from this
 repository: a push to main is a deploy of the demo.
