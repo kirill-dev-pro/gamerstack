@@ -1,0 +1,22 @@
+{
+  "name": "gamerstack-site",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@fontsource-variable/climate-crisis": "^6.0.1",
+    "@fontsource-variable/gabarito": "^6.0.0",
+    "gamerstack": "workspace:*",
+    "valibot": "^1.4.2"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.3.14",
+    "typescript": "^5.9.3",
+    "vite": "^8.4.6"
+  }
+}

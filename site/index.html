@@ -1,0 +1,285 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Gamerstack: multiplayer browser games on Bun</title>
+    <meta
+      name="description"
+      content="Gamerstack runs the server of your browser game, keeps every player in sync and remembers the scores. You or your agent write the rules."
+    />
+    <meta name="theme-color" content="#1550f0" />
+    <link rel="canonical" href="https://kirill-dev-pro.github.io/gamerstack/" />
+    <link rel="icon" href="./icon.svg" type="image/svg+xml" />
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="Make a game people play together" />
+    <meta
+      property="og:description"
+      content="Gamerstack runs the server, keeps every player in sync and remembers the scores. You or your agent write the rules."
+    />
+    <meta
+      property="og:url"
+      content="https://kirill-dev-pro.github.io/gamerstack/"
+    />
+    <meta
+      property="og:image"
+      content="https://kirill-dev-pro.github.io/gamerstack/preview.png"
+    />
+    <meta name="twitter:card" content="summary_large_image" />
+  </head>
+  <body>
+    <header class="top">
+      <a class="top__name" href="#start">Gamerstack</a>
+      <nav>
+        <button class="quiet" id="pause" type="button">Pause</button>
+        <a class="quiet" href="https://github.com/kirill-dev-pro/gamerstack"
+          >GitHub</a
+        >
+      </nav>
+    </header>
+
+    <main>
+      <section class="hero" id="start">
+        <canvas
+          id="hero-game"
+          role="img"
+          aria-label="Penguins push each other off an ice floe. One of them is yours."
+        ></canvas>
+        <div class="hero__text">
+          <h1>Make a game people play together</h1>
+          <p>
+            Gamerstack runs the server, keeps every player in sync and remembers
+            the scores. You or your agent write only the rules.
+          </p>
+          <a class="button" href="#make">Get the prompt</a>
+        </div>
+        <div class="hero__floe" id="floe"></div>
+        <p class="hero__hint">
+          <span class="mouse"
+            >The penguin with the arrow is you. Move the mouse, click to
+            shove.</span
+          ><span class="touch"
+            >The penguin with the arrow is you. Tap the ice to shove.</span
+          >
+        </p>
+      </section>
+
+      <section class="ice">
+        <svg
+          class="edge"
+          viewBox="0 0 1440 90"
+          preserveAspectRatio="none"
+          aria-hidden="true"
+        >
+          <path
+            d="M0 90V38l92-18 120 26 148-34 96 30 170-22 88 24 154-36 132 28 98-20 142 30 110-26 90 18v52z"
+          />
+        </svg>
+        <div class="wide">
+          <h2>One match, and everyone sees the same</h2>
+          <p class="lead">
+            The match lives on a server. Screens send moves up and get the
+            picture back. Tap a screen to cut its internet, tap again, and its
+            penguin is still in the game.
+          </p>
+          <div class="devices">
+            <canvas
+              id="devices-game"
+              role="img"
+              aria-label="A server in an igloo, connected to a laptop, a phone and a tablet that show the same match."
+            ></canvas>
+            <button
+              id="plug-you"
+              type="button"
+              aria-pressed="false"
+              aria-label="Cut the internet of the laptop"
+            ></button>
+            <button
+              id="plug-phone"
+              type="button"
+              aria-pressed="false"
+              aria-label="Cut the internet of the phone"
+            ></button>
+            <button
+              id="plug-tablet"
+              type="button"
+              aria-pressed="false"
+              aria-label="Cut the internet of the tablet"
+            ></button>
+          </div>
+        </div>
+
+        <div class="wide compare">
+          <h2>Bad internet still looks smooth</h2>
+          <p class="lead">
+            Both pictures come from the same messages. The left one draws them
+            as they arrive. The orange trail shows every step.
+          </p>
+          <div class="compare__pair">
+            <figure>
+              <canvas
+                id="raw-game"
+                role="img"
+                aria-label="Penguins that jerk from place to place."
+              ></canvas>
+              <figcaption>As it arrives</figcaption>
+            </figure>
+            <figure>
+              <canvas
+                id="smooth-game"
+                role="img"
+                aria-label="The same penguins, gliding."
+              ></canvas>
+              <figcaption>With Gamerstack</figcaption>
+            </figure>
+          </div>
+          <label class="slider">
+            <span>Good internet</span>
+            <input
+              id="internet"
+              type="range"
+              min="0"
+              max="100"
+              value="45"
+              aria-label="How bad the internet is"
+            />
+            <span>Bad internet</span>
+          </label>
+        </div>
+      </section>
+
+      <section class="deep">
+        <svg
+          class="edge"
+          viewBox="0 0 1440 90"
+          preserveAspectRatio="none"
+          aria-hidden="true"
+        >
+          <path
+            d="M0 0h1440v34l-84 40-120-34-136 44-108-40-150 34-126-42-146 46-98-38-160 36-112-46-128 40-72-28z"
+          />
+        </svg>
+        <div class="wide">
+          <h2>The dull parts are already done</h2>
+          <div class="parts">
+            <article>
+              <canvas id="draw-invite" aria-hidden="true"></canvas>
+              <h3>Friends join by link</h3>
+              <p>
+                Send the address of a room and they are in. Nobody signs up.
+              </p>
+            </article>
+            <article>
+              <canvas id="draw-scores" aria-hidden="true"></canvas>
+              <h3>Scores stay</h3>
+              <p>
+                Leaderboards and saved progress have their database from the
+                start.
+              </p>
+            </article>
+            <article>
+              <canvas id="draw-server" aria-hidden="true"></canvas>
+              <h3>The server decides</h3>
+              <p>
+                Players send moves, never results. A made-up score goes nowhere.
+              </p>
+            </article>
+            <article>
+              <canvas id="draw-clock" aria-hidden="true"></canvas>
+              <h3>The game keeps time</h3>
+              <p>
+                An ordinary timer fell 318 ms behind in 20 seconds when we
+                measured it. This clock corrects itself on every step.
+              </p>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <section class="make" id="make">
+        <div class="wide">
+          <h2>Tell your agent what to play</h2>
+          <div class="prompt" id="prompt">
+            <p>
+              Make a multiplayer browser game:
+              <span
+                id="idea"
+                contenteditable="plaintext-only"
+                role="textbox"
+                aria-label="The idea of your game"
+                spellcheck="false"
+                >penguins push each other off an ice floe</span
+              >
+            </p>
+            <p>
+              Start with <code>bunx gamerstack@latest new my-game</code> and
+              follow the skill it installs in
+              <code>.agents/skills/gamerstack</code>. If Bun is missing, install
+              it from bun.sh. Play a match with two players yourself before you
+              show it to me.
+            </p>
+            <p>
+              Then put it online on Bunderhost, the way the skill describes, and
+              give me the link to send to my friends.
+            </p>
+          </div>
+          <div class="ideas">
+            <button type="button" data-idea>
+              small cars race on a kitchen table
+            </button>
+            <button type="button" data-idea>
+              one draws, the others guess the word
+            </button>
+            <button type="button" data-idea>
+              a card game where everyone bluffs
+            </button>
+            <button type="button" data-idea>
+              snakes in one garden, the longest wins
+            </button>
+          </div>
+          <button class="button button--ink" id="copy" type="button">
+            Copy the prompt
+          </button>
+          <p class="lead">
+            Works in Claude Code, Codex, Cursor and other agents that run
+            commands. The game runs on your computer right away. Online games on
+            <a href="https://bunderhost.kcrz.dev">Bunderhost</a> are in early
+            access and are switched on for each account.
+          </p>
+        </div>
+      </section>
+
+      <section class="tanks">
+        <div class="wide tanks__in">
+          <div>
+            <h2>Try a finished one</h2>
+            <p class="lead">
+              Tanks, for up to 16 people, runs on Gamerstack and is online now.
+              Bring a friend: there are no computer players in it.
+            </p>
+            <a class="button" href="https://tanks-eqje.vps.kcrz.dev"
+              >Play tanks</a
+            >
+          </div>
+          <canvas id="draw-wait" aria-hidden="true"></canvas>
+        </div>
+      </section>
+    </main>
+
+    <footer>
+      <nav class="wide">
+        <a href="https://github.com/kirill-dev-pro/gamerstack"
+          >Source on GitHub</a
+        >
+        <a
+          href="https://github.com/kirill-dev-pro/gamerstack/blob/main/site/src/game.ts"
+          >Rules of the penguins</a
+        >
+        <a href="https://www.npmjs.com/package/gamerstack">npm</a>
+        <a href="https://bunderhost.kcrz.dev">Bunderhost</a>
+      </nav>
+      <div class="name" id="name" aria-hidden="true">gamerstack</div>
+    </footer>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

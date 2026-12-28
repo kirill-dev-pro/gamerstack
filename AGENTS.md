@@ -28,6 +28,14 @@ and its milestones are in the Bunderhost repository,
 `examples/starter` the game they start from; the build copies it to
 `packages/gamerstack/template`. A change of the API or of a limit changes both.
 
+`site` is https://kirill-dev-pro.github.io/gamerstack/. It runs the room, the
+scheduler and the interpolation from `packages/gamerstack/src` in the browser,
+so a change there can change the page. The prompt on it has to match what
+`gamerstack new` and the skill do.
+
+A push to main deploys the page (`site.yml`) and publishes the package when its
+version is ahead of npm (`publish.yml`, trusted publishing).
+
 `Dockerfile.bunderhost` deploys `examples/tanks` on Bunderhost from this
 repository: a push to main is a deploy of the demo.
 

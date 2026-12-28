@@ -33,7 +33,7 @@
     },
     "packages/gamerstack": {
       "name": "gamerstack",
-      "version": "0.1.1",
+      "version": "0.2.0",
       "bin": {
         "gamerstack": "./dist/cli.js",
       },
@@ -52,8 +52,26 @@
         "vite",
       ],
     },
+    "site": {
+      "name": "gamerstack-site",
+      "dependencies": {
+        "@fontsource-variable/climate-crisis": "^6.0.1",
+        "@fontsource-variable/gabarito": "^6.0.0",
+        "gamerstack": "workspace:*",
+        "valibot": "^1.4.2",
+      },
+      "devDependencies": {
+        "@types/bun": "^1.3.14",
+        "typescript": "^5.9.3",
+        "vite": "^8.4.6",
+      },
+    },
   },
   "packages": {
+    "@fontsource-variable/climate-crisis": ["@fontsource-variable/climate-crisis@6.0.1", "", {}, "sha512-NQ06tQKlpXZ4Zjm80g2SmheSRG1ehPE7IvRxU2rggfhjK5I5v29PunEnB1A+Qr1r9d6LBdnrD9trWyKHr9Oszg=="],
+
+    "@fontsource-variable/gabarito": ["@fontsource-variable/gabarito@6.0.0", "", {}, "sha512-IN/BAAkPkBMyVUvlE+abc/rVHFctQQgOViJtjvDubX369nPmrybDFkXvW9r64W+aVgm+E8Xwr6l3HLo9U6+auA=="],
+
     "@libsql/client": ["@libsql/client@0.18.0", "", { "dependencies": { "@libsql/core": "^0.18.0", "@libsql/hrana-client": "^0.10.0", "js-base64": "^3.7.5", "libsql": "^0.5.28", "promise-limit": "^2.7.0" } }, "sha512-zMCCo58vv7w27j7+cnt/GW+X6/Rih6cHZ86PKi0AxCMOqMfrVgG9OZ5lW2bDMJhSeOjsv2szH2nJF3A9l36UmA=="],
 
     "@libsql/core": ["@libsql/core@0.18.0", "", { "dependencies": { "js-base64": "^3.7.5" } }, "sha512-N8RR2CIpcgtbKZnXs2KVpw2lJQfinUj3I56e7qRDRpK18Hty0Rr8nr00VmFb4R/DsqOanPB/TaP3+QAQLZeXMg=="],
@@ -135,6 +153,8 @@
     "fsevents": ["fsevents@2.3.3", "", { "os": "darwin", "hasInstallScript": true }, "sha512-5xoDfX+fL7faATnagmWPpbFtwh/R77WmMMqqHGS65C3vvB0YHrgF+B1YmZ3441tMj5n63k0212XNoJwzlhffQw=="],
 
     "gamerstack": ["gamerstack@workspace:packages/gamerstack"],
+
+    "gamerstack-site": ["gamerstack-site@workspace:site"],
 
     "js-base64": ["js-base64@3.9.11", "", {}, "sha512-5reCJYPiIOJl+K3uUO/++s/Rylw+aoMSHur11GZ2vN85gJ0/gYyNxUU6Zi6oKABmrmvJTwpme3Z8pCGLcOVu9A=="],
 
