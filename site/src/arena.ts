@@ -27,7 +27,7 @@ export class Screen {
   active = false
   /** For the drawing of the wires. */
   onSent: ((arrives: number) => void) | null = null
-  #events: GameEvent[] = []
+  #events: (GameEvent & { at: number })[] = []
   #queue: { at: number; json: string }[] = []
   #last = 0
   #smooth: Interpolator<State>
@@ -71,13 +71,18 @@ export class Screen {
         else if (message.t === 'd')
           this.state = applyPatch(this.state, message.p)
         else if (message.t === 'e')
-          this.#events.push({ name: message.n, data: message.d })
+          this.#events.push({
+            name: message.n,
+            data: message.d,
+            at: at + this.#smooth.delay,
+          })
         if (message.t === 'f' || message.t === 'd')
           this.#smooth.push(this.state, message.g, at)
       }
     }
-    const events = this.#events
-    this.#events = []
+    // An event waits for the picture it belongs to, as in the client.
+    const events = this.#events.filter((event) => event.at <= now)
+    this.#events = this.#events.filter((event) => event.at > now)
     return {
       smooth: this.#smooth.sample(now) ?? this.state,
       raw: this.state,

@@ -22,41 +22,45 @@ function mix(a: number, b: number, t: number, mode: InterpolationMode) {
   return a + turn * t
 }
 
+/**
+ * `a` on its way to `b`. What there is comes from `a`, and so do the values
+ * without a rule: a shot that is only in a newer state has not been fired yet
+ * at the moment being drawn, and one that is gone there is still flying.
+ */
 function blend(
-  latest: unknown,
   a: unknown,
   b: unknown,
   t: number,
   rules: Rule[],
   depth: number,
 ): unknown {
-  if (!isObject(latest) || !isObject(a) || !isObject(b)) return latest
+  if (!isObject(a) || !isObject(b)) return a
   let out: Dict | null = null
   const set = (key: string, value: unknown) => {
-    if (value === latest[key]) return
-    out ??= (Array.isArray(latest) ? [...latest] : { ...latest }) as Dict
+    if (value === a[key]) return
+    out ??= (Array.isArray(a) ? [...a] : { ...a }) as Dict
     out[key] = value
   }
   const byKey = new Map<string, Rule[]>()
   for (const rule of rules) {
     const part = rule.path[depth]!
-    for (const key of part === '*' ? Object.keys(latest) : [part]) {
+    for (const key of part === '*' ? Object.keys(a) : [part]) {
       const list = byKey.get(key)
       if (list) list.push(rule)
       else byKey.set(key, [rule])
     }
   }
   for (const [key, matching] of byKey) {
-    if (!Object.hasOwn(latest, key)) continue
+    if (!Object.hasOwn(a, key) || !Object.hasOwn(b, key)) continue
     const leaf = matching.find((rule) => rule.path.length === depth + 1)
     if (leaf) {
       const from = a[key]
       const to = b[key]
       if (typeof from === 'number' && typeof to === 'number')
         set(key, mix(from, to, t, leaf.mode))
-    } else set(key, blend(latest[key], a[key], b[key], t, matching, depth + 1))
+    } else set(key, blend(a[key], b[key], t, matching, depth + 1))
   }
-  return out ?? latest
+  return out ?? a
 }
 
 /** How many recent states set the estimate of the server's clock. */
@@ -76,6 +80,11 @@ export class Interpolator<S extends object> {
       path: path.split('.'),
       mode,
     }))
+  }
+
+  /** How far behind the newest state it draws, ms. */
+  get delay(): number {
+    return this.#rules.length === 0 ? 0 : this.delayMs
   }
 
   /** `at` is the room's time the state belongs to, `now` the local clock. */
@@ -113,6 +122,6 @@ export class Interpolator<S extends object> {
     const b = this.#frames[i + 1] ?? a
     const t =
       b.at > a.at ? Math.min(1, Math.max(0, (at - a.at) / (b.at - a.at))) : 0
-    return blend(latest.state, a.state, b.state, t, this.#rules, 0) as S
+    return blend(a.state, b.state, t, this.#rules, 0) as S
   }
 }

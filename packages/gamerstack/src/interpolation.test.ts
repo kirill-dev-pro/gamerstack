@@ -35,16 +35,55 @@ test('an angle turns the short way', () => {
   expect(Math.abs(Math.cos(aim) - -1)).toBeLessThan(0.001)
 })
 
-test('takes everything else from the newest state and changes no state', () => {
+test('everything belongs to the moment drawn, and no state changes', () => {
   const old = { tanks: { a: tank(0), gone: tank(5) } } as State
   const now = { tanks: { a: tank(10, 0, 1), fresh: tank(70) } } as State
   const { interpolator, end } = filled([old, old, now])
   const drawn = interpolator.sample(end + 75)!
-  expect(drawn.tanks.a!.hp).toBe(1)
   expect(drawn.tanks.a!.x).toBeCloseTo(5)
-  expect(Object.keys(drawn.tanks)).toEqual(['a', 'fresh'])
-  expect(drawn.tanks.fresh!.x).toBe(70)
-  expect(now.tanks.a!.x).toBe(10)
+  expect(drawn.tanks.a!.hp).toBe(3)
+  expect(Object.keys(drawn.tanks)).toEqual(['a', 'gone'])
+  const later = interpolator.sample(end + 100)!
+  expect(later).toEqual(now)
+  expect(old.tanks.a!.x).toBe(0)
+})
+
+test('a shot leaves the gun, never flies back and reaches the wall', () => {
+  type Shots = { shots: Record<string, { x: number }> }
+  const interpolator = new Interpolator<Shots>({ 'shots.*.x': 'linear' }, 100)
+  const xs: number[] = []
+  let sent = 0
+  for (let now = 0; now < 2_000; now += 10) {
+    for (; sent * 50 <= now; sent++) {
+      const at = sent * 50
+      const flying = at >= 1_000 && at <= 1_500
+      const shots = flying ? { s1: { x: at - 1_000 } } : {}
+      interpolator.push({ shots } as Shots, at, now)
+    }
+    const shot = interpolator.sample(now)!.shots.s1
+    if (shot) xs.push(shot.x)
+  }
+  expect(xs[0]).toBe(0)
+  expect(xs.at(-1)).toBe(500)
+  const steps = xs.slice(1).map((x, i) => x - xs[i]!)
+  expect(Math.min(...steps)).toBeGreaterThanOrEqual(0)
+  expect(Math.max(...steps)).toBeLessThan(11)
+})
+
+test('who comes back to life elsewhere is not seen sliding there', () => {
+  const at = (x: number, hp: number): State => ({
+    tanks: { a: tank(x, 0, hp) },
+  })
+  const { interpolator, end } = filled([
+    at(0, 1),
+    at(0, 0),
+    at(900, 3),
+    at(900, 3),
+  ])
+  for (let now = end - 50; now < end + 200; now += 5) {
+    const { x, hp } = interpolator.sample(now)!.tanks.a!
+    if (hp > 0) expect([0, 900]).toContain(x)
+  }
 })
 
 test('uneven arrival does not make motion uneven', () => {

@@ -33,9 +33,13 @@ For a game in motion:
 - Draw with `requestAnimationFrame` from `sample()`. Every number that moves on
   screen needs a line in `interpolate`, or it jogs 20 times a second.
   `'linear'` is for numbers, `'angle'` for radians.
+- `sample()` is the whole state as it was 100 ms ago, and `onEvent` waits for the
+  same moment, so a shot leaves the gun and the burst comes when it lands. Take
+  everything on the field from `sample()`; mixed with `match.state` it falls
+  apart.
 - Something that jumps, such as a player who comes back to life, slides across
-  the field when it is interpolated. Keep a flag like `alive` in the state and do
-  not draw it for the first 150 ms after it returns.
+  the field when it is interpolated. Keep a flag like `alive` in the state, set
+  it in the same tick as the new place, and do not draw who is not alive.
 - Send the input when it changes, at most 30 times a second.
 - Draw in the units of the game and scale the canvas once, so everybody sees the
   same field. A field wider than a phone needs a camera that follows the player.

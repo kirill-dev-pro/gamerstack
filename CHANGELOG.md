@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.2.2] - 2026-12-28
+
+- Things that appear or go no longer jump. `sample()` mixed the newest state
+  with positions from 100 ms ago, so a new shot ran ahead, went back to the gun
+  and only then flew, and it was gone before it reached the wall. Now all of
+  `sample()` is one moment, and `match.state` is still the newest state.
+- In a room with `interpolate`, `onEvent` waits for the same moment, so bursts
+  and sounds match the picture.
+
 ## [0.2.1] - 2026-12-28
 
 - A read from the database is sent once more when the connection is lost

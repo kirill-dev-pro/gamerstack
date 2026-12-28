@@ -92,6 +92,39 @@ test('two browsers see each other move, score and leave', async () => {
   await until(() => !ben.state.players[anna.me], 'the leave')
 })
 
+test('an event comes with the picture it belongs to', async () => {
+  const range = room({
+    maxPlayers: 1,
+    input: v.object({ last: v.boolean() }),
+    interpolate: { 'shots.*.x': 'linear' },
+    state: () => ({ shots: {} as Record<string, { x: number }> }),
+    onInput({ state, input, room }) {
+      const id = String(Object.keys(state.shots).length)
+      state.shots[id] = { x: 0 }
+      room.send('all', 'shot', id)
+      if (input.last) room.end()
+    },
+  })
+  const shooting = gamerstack({ rooms: { range } })
+  const server = await serveGame(shooting, { port: 0, secret: 'test' })
+  servers.push(server)
+  const match = await connect<typeof shooting>({ url: server.url.href }).join(
+    'range',
+  )
+  const heard: unknown[] = []
+  match.onEvent('shot', (id) => heard.push(id))
+  match.on('end', () => heard.push('end'))
+  match.send({ last: false })
+  await until(() => match.state.shots['0'], 'the shot')
+  expect(heard).toEqual([])
+  expect(match.sample().shots).toEqual({})
+  await until(() => heard.length > 0 && match.sample().shots['0'], 'both')
+  // Nothing is lost when the match ends first.
+  match.send({ last: true })
+  await until(() => heard.includes('end'), 'the end')
+  expect(heard).toEqual(['0', '1', 'end'])
+})
+
 test('a match survives a lost connection', async () => {
   const sockets: WebSocket[] = []
   const Real = globalThis.WebSocket

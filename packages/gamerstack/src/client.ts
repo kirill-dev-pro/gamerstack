@@ -72,14 +72,20 @@ export type Match<S = unknown, I = unknown> = {
   /** Round trip to the server, ms; null until measured. */
   readonly latency: number | null
   readonly connected: boolean
-  /** The state to draw in this frame, with motion made smooth. */
+  /**
+   * The state to draw in this frame, with motion made smooth: with
+   * `interpolate`, all of it as it was `delayMs` ago.
+   */
   sample(): S
   send(input: I): void
   on<E extends keyof MatchEvents<S>>(
     event: E,
     listener: (value: MatchEvents<S>[E]) => void,
   ): () => void
-  /** Listens for `room.send(…, event, data)`. */
+  /**
+   * Listens for `room.send(…, event, data)`. In a room with `interpolate` an
+   * event comes when `sample()` shows the moment it belongs to.
+   */
   onEvent(event: string, listener: (data: unknown) => void): () => void
   leave(): void
 }
@@ -182,6 +188,7 @@ class LiveMatch {
   #socket: WebSocket | null = null
   #interpolator = new Interpolator()
   #listeners = new Map<string, Set<Listener>>()
+  #events: { key: string; data: unknown }[] = []
   #over = false
   #joined = false
   #lostAt = 0
@@ -250,6 +257,20 @@ class LiveMatch {
         else console.error(error)
       }
     }
+  }
+
+  /** Holds an event back until the picture is there too. */
+  #event(key: string, data: unknown): void {
+    const { delay } = this.#interpolator
+    if (delay === 0) return this.#emit(key, data)
+    this.#events.push({ key, data })
+    // Each timer takes the first in line, so the order stays.
+    setTimeout(() => this.#nextEvent(), delay)
+  }
+
+  #nextEvent(): void {
+    const event = this.#events.shift()
+    if (event) this.#emit(event.key, event.data)
   }
 
   #write(message: ClientMessage): void {
@@ -336,7 +357,7 @@ class LiveMatch {
         this.#emit('own:players', message.players)
         break
       case 'e':
-        this.#emit(`game:${message.n}`, message.d)
+        this.#event(`game:${message.n}`, message.d)
         break
       case 'p': {
         const measured = performance.now() - message.c
@@ -432,6 +453,9 @@ class LiveMatch {
     this.#socket = null
     // After what was just written has been sent.
     socket?.close(1000)
+    // What happened last is told before the end; who left hears no more.
+    if (reason === 'left') this.#events = []
+    while (this.#events.length > 0) this.#nextEvent()
     this.#emit('own:end', reason)
   }
 }
