@@ -1,0 +1,11 @@
+Make a multiplayer browser game: small cars race on a kitchen table.
+
+Start with `bunx gamerstack@latest new my-game` and follow the skill it
+installs in .agents/skills/gamerstack. If Bun is missing, install it from
+bun.sh.
+
+A match takes a minute or two. Whoever comes alone plays against the
+computer. Whoever comes in the middle takes over one of its cars.
+
+Before you show it to me, play a match with two players yourself, once
+in a window the size of a phone.

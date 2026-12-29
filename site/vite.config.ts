@@ -1,10 +1,13 @@
 import { defineConfig } from 'vite'
 
+import { code } from './code.ts'
+
 const page = (name: string) => new URL(name, import.meta.url).pathname
 
 // Relative addresses work on any host.
 export default defineConfig(({ command }) => ({
   base: './',
+  plugins: [code()],
   server: { port: 4310 },
   define: {
     'import.meta.env.VITE_GAME_SERVER': JSON.stringify(

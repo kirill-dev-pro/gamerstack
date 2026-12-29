@@ -3,29 +3,6 @@ import { testRoom } from 'gamerstack/testing'
 
 import { game } from './guide/game.ts'
 
-const article = new URL(
-  '../how-to-make-a-multiplayer-browser-game/index.html',
-  import.meta.url,
-)
-
-test('the article prints the code that was tried', async () => {
-  const html = await Bun.file(article).text()
-  for (const [id, file] of [
-    ['code-game', 'game.ts'],
-    ['code-main', 'main.ts'],
-    ['code-page', 'page.html'],
-  ] as const) {
-    const printed = html
-      .split(`<code id="${id}">`)[1]!
-      .split('</code>')[0]!
-      .replaceAll('&lt;', '<')
-      .replaceAll('&gt;', '>')
-      .replaceAll('&amp;', '&')
-    const source = Bun.file(new URL(`./guide/${file}`, import.meta.url))
-    expect(printed.trim()).toBe((await source.text()).trim())
-  }
-})
-
 test('tag: who is caught is it, and somebody always is', () => {
   const match = testRoom(game.rooms.tag)
   const anna = match.join('Anna')

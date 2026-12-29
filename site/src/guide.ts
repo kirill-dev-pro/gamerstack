@@ -1,13 +1,13 @@
 // The article about making a multiplayer game. The game in it is the code it
 // prints, src/guide/game.ts, with its room running in this page.
-import '@fontsource-variable/gabarito'
+import '@fontsource-variable/ubuntu-sans-mono'
 import type { ServerFrame } from '../../packages/gamerstack/src/protocol.ts'
 
 import { Interpolator } from '../../packages/gamerstack/src/interpolation.ts'
 import { RoomInstance } from '../../packages/gamerstack/src/room-instance.ts'
 import { Scheduler } from '../../packages/gamerstack/src/scheduler.ts'
 import { game } from './guide/game.ts'
-import './play.css'
+import './guide.css'
 
 const { tag } = game.rooms
 type State = ReturnType<typeof tag.state>
@@ -104,7 +104,7 @@ function draw() {
     ctx.fill()
     if (id !== YOU) continue
     ctx.lineWidth = 4
-    ctx.strokeStyle = '#0b1b40'
+    ctx.strokeStyle = '#22303a'
     ctx.stroke()
   }
 }
@@ -133,18 +133,17 @@ requestAnimationFrame(function frame() {
   requestAnimationFrame(frame)
 })
 
-const copy = document.querySelector<HTMLButtonElement>('#copy')!
-const prompt = document.querySelector<HTMLElement>('#prompt')!
-copy.addEventListener('click', async () => {
-  const text = [...prompt.querySelectorAll('p')]
-    .map((p) => p.textContent!.replace(/\s+/g, ' ').trim())
-    .join('\n\n')
-  try {
-    await navigator.clipboard.writeText(text)
-    copy.textContent = 'Copied'
-  } catch {
-    getSelection()?.selectAllChildren(prompt)
-    copy.textContent = 'Selected. Press copy on your keyboard'
-  }
-  setTimeout(() => (copy.textContent = 'Copy the prompt'), 3_000)
-})
+for (const editor of document.querySelectorAll('.editor')) {
+  const button = editor.querySelector('button')!
+  const code = editor.querySelector('code')!
+  button.addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(code.textContent!)
+      button.textContent = 'Copied'
+    } catch {
+      getSelection()?.selectAllChildren(code)
+      button.textContent = 'Selected'
+    }
+    setTimeout(() => (button.textContent = 'Copy'), 2_000)
+  })
+}
