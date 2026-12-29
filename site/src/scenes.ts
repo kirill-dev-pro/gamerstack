@@ -33,7 +33,7 @@ export function hero(wake: () => void) {
   const effects = new Effects()
   const canvas = document.querySelector<HTMLCanvasElement>('#hero-game')!
   const place = document.querySelector<HTMLElement>('#floe')!
-  const words = document.querySelector<HTMLElement>('.hero__text')!
+  const words = [...document.querySelectorAll('.hero__text, .hero__hint')]
   let view: View = { x: 0, y: 0, scale: 1 }
   let seen = false
   const openedAt = performance.now()
@@ -140,6 +140,7 @@ export function hero(wake: () => void) {
   arena.control = () => (live.match ? null : control())
   window.addEventListener('keyup', (event) => keys.delete(event.code))
   window.addEventListener('blur', () => keys.clear())
+  showKeys()
 
   stage(
     '#hero-game',
@@ -166,12 +167,16 @@ export function hero(wake: () => void) {
         me: YOU,
       }
       effects.add(events, t)
-      const said = words.getBoundingClientRect()
-      waves(ctx, width, height, t, {
-        right: said.right - own.left,
-        top: said.top - own.top - 10,
-        bottom: said.bottom - own.top + 10,
+      const calm = words.map((element) => {
+        const said = element.getBoundingClientRect()
+        return {
+          left: said.left - own.left,
+          right: said.right - own.left,
+          top: said.top - own.top - 10,
+          bottom: said.bottom - own.top + 10,
+        }
       })
+      waves(ctx, width, height, t, calm)
       cable(ctx, view, own, plug.getBoundingClientRect())
       match(ctx, view, state, t, { me, marker: true, effects })
       pad.show(state.penguins[me], leader(state) === me, doing)
@@ -182,6 +187,21 @@ export function hero(wake: () => void) {
       else arena.hide(screen)
     },
   )
+}
+
+/** The keys in the hint go down together with the real ones. */
+function showKeys() {
+  const caps = [...document.querySelectorAll<HTMLElement>('[data-keys]')]
+  const press = (code: string, down: boolean) => {
+    for (const cap of caps)
+      if (cap.dataset.keys!.split(' ').includes(code))
+        cap.classList.toggle('down', down)
+  }
+  window.addEventListener('keydown', ({ code }) => press(code, true))
+  window.addEventListener('keyup', ({ code }) => press(code, false))
+  window.addEventListener('blur', () => {
+    for (const cap of caps) cap.classList.remove('down')
+  })
 }
 
 /** The controller is plugged into the ice. */

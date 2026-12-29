@@ -419,7 +419,7 @@ export function waves(
   height: number,
   t: number,
   /** Where words are. */
-  calm?: { right: number; top: number; bottom: number },
+  calm: { left: number; right: number; top: number; bottom: number }[] = [],
 ) {
   ctx.strokeStyle = 'rgb(255 255 255 / 0.13)'
   ctx.lineWidth = 3
@@ -432,7 +432,14 @@ export function waves(
       if (pick < 0.45) continue
       const x = col * step + pick * 120 + Math.sin(t * 0.5 + row) * 14
       const y = row * 84 + pick * 40
-      if (calm && x < calm.right && y > calm.top && y < calm.bottom) continue
+      // A wave is 44 wide.
+      if (
+        calm.some(
+          (box) =>
+            x < box.right && x + 44 > box.left && y > box.top && y < box.bottom,
+        )
+      )
+        continue
       ctx.beginPath()
       ctx.moveTo(x, y)
       ctx.quadraticCurveTo(x + 11, y - 9, x + 22, y)
