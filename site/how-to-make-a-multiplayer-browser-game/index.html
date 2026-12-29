@@ -1,0 +1,451 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, viewport-fit=cover"
+    />
+    <title>
+      How to Make a Multiplayer Browser Game with an AI Agent | Gamerstack
+    </title>
+    <meta
+      name="description"
+      content="A practical guide: what the server does, the whole code of a small multiplayer game, a prompt for your coding agent, and the five mistakes that ruin such games."
+    />
+    <meta name="theme-color" content="#1550f0" />
+    <link
+      rel="canonical"
+      href="https://gamerstack.kcrz.dev/how-to-make-a-multiplayer-browser-game/"
+    />
+    <link rel="icon" href="../icon.svg" type="image/svg+xml" />
+    <link rel="icon" href="../icon-96.png" type="image/png" sizes="96x96" />
+    <link rel="apple-touch-icon" href="../apple-touch-icon.png" />
+    <meta property="og:type" content="article" />
+    <meta
+      property="og:title"
+      content="How to Make a Multiplayer Browser Game with an AI Agent"
+    />
+    <meta
+      property="og:description"
+      content="A practical guide: what the server does, the whole code of a small multiplayer game, a prompt for your coding agent, and the five mistakes that ruin such games."
+    />
+    <meta
+      property="og:url"
+      content="https://gamerstack.kcrz.dev/how-to-make-a-multiplayer-browser-game/"
+    />
+    <meta
+      property="og:image"
+      content="https://gamerstack.kcrz.dev/preview.png"
+    />
+    <meta name="twitter:card" content="summary_large_image" />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "TechArticle",
+            "headline": "How to Make a Multiplayer Browser Game with an AI Agent",
+            "description": "A practical guide: what the server does, the whole code of a small multiplayer game, a prompt for your coding agent, and the five mistakes that ruin such games.",
+            "url": "https://gamerstack.kcrz.dev/how-to-make-a-multiplayer-browser-game/",
+            "image": "https://gamerstack.kcrz.dev/preview.png",
+            "inLanguage": "en",
+            "datePublished": "2026-12-29",
+            "dateModified": "2026-12-29",
+            "author": {
+              "@type": "Person",
+              "@id": "https://kcrz.dev/#person",
+              "name": "kcrz",
+              "url": "https://kcrz.dev/"
+            },
+            "isPartOf": {
+              "@id": "https://gamerstack.kcrz.dev/#website"
+            }
+          },
+          {
+            "@type": "BreadcrumbList",
+            "itemListElement": [
+              {
+                "@type": "ListItem",
+                "position": 1,
+                "name": "Gamerstack",
+                "item": "https://gamerstack.kcrz.dev/"
+              },
+              {
+                "@type": "ListItem",
+                "position": 2,
+                "name": "How to Make a Multiplayer Browser Game with an AI Agent",
+                "item": "https://gamerstack.kcrz.dev/how-to-make-a-multiplayer-browser-game/"
+              }
+            ]
+          }
+        ]
+      }
+    </script>
+  </head>
+  <body>
+    <header class="top">
+      <p><a href="../">Gamerstack</a></p>
+      <nav aria-label="Games">
+        <a href="../snakes/">Snakes</a><a href="../race/">Race</a
+        ><a href="../durak/">Durak</a>
+      </nav>
+    </header>
+    <main>
+      <article class="guide">
+        <h1>How to make a multiplayer browser game with an AI agent</h1>
+        <p>
+          A multiplayer browser game is a web page for every player and one
+          server that decides what happens. A coding agent such as Claude Code,
+          Codex or Cursor can write both. It goes well when you ask for
+          something small, let the server decide everything, and play it with
+          two players before you show it to anybody.
+        </p>
+        <p>
+          This guide has the prompt, the complete code of a small game, and the
+          mistakes we made in our own games. It uses
+          <a href="../">Gamerstack</a>, our open-source package for Bun. The
+          ideas hold for any other stack.
+        </p>
+
+        <h2>What the server is for</h2>
+        <p>
+          A game for one person can live in the page alone. As soon as two
+          people play, somebody has to say whose shot hit. If every page decides
+          for itself, the pages disagree within seconds, and anybody can open
+          the console and give themselves a million points.
+        </p>
+        <p>
+          So the server keeps the only true state of the match. It takes what
+          players want to do, moves the game on in small equal steps, and sends
+          everybody what changed. The pages only draw.
+        </p>
+        <ul>
+          <li>
+            <strong>Real-time games</strong>, such as a race or a shooter, need
+            a server process that keeps running and a WebSocket to every player.
+            The server moves the game on 20 to 60 times a second.
+          </li>
+          <li>
+            <strong>Turn-based games</strong>, such as cards or a quiz, need no
+            steps in between: the server acts when a move arrives. A realtime
+            database can be enough if nobody has secrets. With cards in hand you
+            want a server that sends each player only their own.
+          </li>
+          <li>
+            <strong>Peer-to-peer</strong> saves the server, but one of the
+            players becomes the judge, and the match ends when they close the
+            tab.
+          </li>
+        </ul>
+
+        <h2>Decide what you play before you prompt</h2>
+        <p>
+          Agents are quick, so the temptation is to ask for everything. Ask for
+          one thing to do, one way to win, and rounds of one to three minutes.
+          “Small cars race on a kitchen table” is a good first game. “An open
+          world with crafting” is not.
+        </p>
+        <p>Settle two questions, because they change the code:</p>
+        <ul>
+          <li>
+            What happens when somebody joins in the middle? Playing at once is
+            best.
+          </li>
+          <li>
+            What is there to do for the first visitor, who is alone? Computer
+            players are the usual answer.
+          </li>
+        </ul>
+
+        <h2>The prompt</h2>
+        <p>
+          Change the first line and paste it into your agent. The command
+          creates a small working game and a skill, a set of instructions the
+          agent reads before it starts.
+        </p>
+        <div id="prompt">
+          <p>
+            Make a multiplayer browser game: small cars race on a kitchen table.
+          </p>
+          <p>
+            Start with <code>bunx gamerstack@latest new my-game</code> and
+            follow the skill it installs in
+            <code>.agents/skills/gamerstack</code>. If Bun is missing, install
+            it from bun.sh.
+          </p>
+          <p>
+            Keep it small: one thing to do, one way to win, rounds of one to
+            three minutes. Somebody who comes alone plays against the computer,
+            and somebody who comes in the middle plays at once.
+          </p>
+          <p>
+            Play a match with two players yourself, also in a window the size of
+            a phone, before you show it to me.
+          </p>
+        </div>
+        <button id="copy" type="button">Copy the prompt</button>
+
+        <h2>The code of a whole game</h2>
+        <p>
+          You do not have to write this, but it helps to know what your agent is
+          talking about. Here is a complete game of tag. Red is it and a little
+          quicker; whoever gets caught is it next. You are the large one: move
+          your mouse or finger over the field.
+        </p>
+        <canvas
+          id="tag"
+          width="600"
+          height="400"
+          role="img"
+          aria-label="Four dots play tag. The red one hunts the blue ones."
+        ></canvas>
+        <p>
+          The field above runs the file below, against three computer players.
+          Here its room runs inside your browser; with
+          <code>bun run dev</code> the same file runs on a server.
+        </p>
+
+        <h3>The rules, on the server</h3>
+        <pre><code id="code-game">import { gamerstack, room } from 'gamerstack'
+import * as v from 'valibot'
+
+type Runner = { x: number; y: number; dx: number; dy: number; it: boolean }
+
+const axis = v.pipe(v.number(), v.minValue(-1), v.maxValue(1))
+const keep = (n: number, max: number) =&gt; Math.min(max - 18, Math.max(18, n))
+
+const tag = room({
+  maxPlayers: 8,
+  tickRate: 30,
+  // What a player may send: a direction, and nothing else.
+  input: v.object({ dx: axis, dy: axis }),
+  interpolate: { 'runners.*.x': 'linear', 'runners.*.y': 'linear' },
+  // Everybody sees this.
+  state: () =&gt; ({ runners: {} as Record&lt;string, Runner&gt; }),
+  // Only the server knows this.
+  hidden: () =&gt; ({ rest: 0 }),
+
+  onJoin({ state, player, room }) {
+    const it = Object.keys(state.runners).length === 0
+    const [x, y] = [room.random() * 600, room.random() * 400]
+    state.runners[player.id] = { x, y, dx: 0, dy: 0, it }
+  },
+
+  onLeave({ state, player }) {
+    const wasIt = state.runners[player.id]?.it
+    delete state.runners[player.id]
+    const next = Object.values(state.runners)[0]
+    if (wasIt &amp;&amp; next) next.it = true
+  },
+
+  onInput({ state, player, input }) {
+    Object.assign(state.runners[player.id]!, input)
+  },
+
+  tick({ state, hidden, dt }) {
+    const all = Object.values(state.runners)
+    for (const runner of all) {
+      const { dx, dy, it } = runner
+      const step = ((it ? 210 : 180) * dt) / Math.max(1, Math.hypot(dx, dy))
+      runner.x = keep(runner.x + dx * step, 600)
+      runner.y = keep(runner.y + dy * step, 400)
+    }
+    hidden.rest -= dt
+    const it = all.find((runner) =&gt; runner.it)
+    if (!it || hidden.rest &gt; 0) return
+    const caught = all.find(
+      (other) =&gt;
+        other !== it &amp;&amp; Math.hypot(other.x - it.x, other.y - it.y) &lt; 36,
+    )
+    if (!caught) return
+    it.it = false
+    caught.it = true
+    // A second to run away.
+    hidden.rest = 1
+  },
+})
+
+export const game = gamerstack({ rooms: { tag } })</code></pre>
+        <p>
+          Look at what is not there: no sockets, no messages, no list of
+          connections. The room says what a player may send, what everybody
+          sees, and what happens in one step. <code>dt</code> is the length of
+          that step in seconds, always the same.
+        </p>
+
+        <h3>The page</h3>
+        <pre><code id="code-main">import { connect } from 'gamerstack/client'
+
+import type { game } from './game'
+
+const canvas = document.querySelector('canvas')!
+const ctx = canvas.getContext('2d')!
+const match = await connect&lt;typeof game&gt;().join('tag')
+
+canvas.addEventListener('pointermove', ({ offsetX, offsetY }) =&gt; {
+  const me = match.state.runners[match.me]
+  if (!me) return
+  const [dx, dy] = [offsetX - me.x, offsetY - me.y]
+  const far = Math.max(40, Math.hypot(dx, dy))
+  match.send({ dx: dx / far, dy: dy / far })
+})
+
+requestAnimationFrame(function frame() {
+  ctx.clearRect(0, 0, 600, 400)
+  for (const [id, runner] of Object.entries(match.sample().runners)) {
+    ctx.fillStyle = runner.it ? 'crimson' : 'royalblue'
+    ctx.beginPath()
+    ctx.arc(runner.x, runner.y, id === match.me ? 18 : 14, 0, 7)
+    ctx.fill()
+  }
+  requestAnimationFrame(frame)
+})</code></pre>
+        <p>
+          The page sends a direction, never a position. It draws
+          <code>match.sample()</code>, the state of a moment ago with the motion
+          between two messages filled in. To try it, put both files into the
+          <code>src</code> folder of a new game, replace
+          <code>index.html</code> with this, and delete the other files in
+          <code>src</code>:
+        </p>
+        <pre><code id="code-page">&lt;!doctype html&gt;
+&lt;title&gt;Tag&lt;/title&gt;
+&lt;canvas width="600" height="400" style="background: #dfe9f5"&gt;&lt;/canvas&gt;
+&lt;script type="module" src="/src/main.ts"&gt;&lt;/script&gt;</code></pre>
+        <p>
+          Then run <code>bun install</code> and <code>bun run dev</code>, and
+          open the address in two tabs. On your own computer every tab is
+          another player.
+        </p>
+
+        <h2>Five mistakes that ruin multiplayer games</h2>
+        <p>Agents make them, and so did we.</p>
+        <h3>The page reports the result</h3>
+        <p>
+          “I am at 340, 120” or “I hit Anna” is easy to write and easy to fake.
+          Let the page send what the player wants, a direction or a card, and
+          check on the server that it is allowed. In the game above, the line
+          <code>input</code> does that: anything but two numbers from -1 to 1 is
+          thrown away.
+        </p>
+        <h3>The game runs on a plain timer</h3>
+        <p>
+          <code>setInterval(tick, 33)</code> looks right and is always a little
+          late. When we measured it, it was 318 ms behind after 20 seconds, and
+          more under load. The loop has to follow the clock: when a step comes
+          late, the next one comes sooner, and every step has the same length.
+        </p>
+        <h3>Motion is smooth, but only half of it</h3>
+        <p>
+          Messages arrive 20 times a second and the screen draws 60 frames, so
+          the page shows a moment slightly in the past and fills in the motion.
+          In our tanks, positions came from that past moment and the list of
+          shots came from the newest message. Every shot jumped back just after
+          it was fired. Take everything you draw from the same moment.
+        </p>
+        <h3>The first visitor finds nobody</h3>
+        <p>
+          A new game has one player most of the time. An empty field sends them
+          away. Fill the free places with computer players and let people take
+          them over. Make them beatable: a bit slower, a bit late, sometimes
+          wrong.
+        </p>
+        <h3>Somebody walks away</h3>
+        <p>
+          In our card game, one open tab without a player made everybody else
+          wait 45 seconds for each turn. Now whoever misses one turn is played
+          by the computer until they come back. Ask your agent what happens when
+          a player closes the tab, loses the connection, or just stops.
+        </p>
+
+        <h2>Try it like your players will</h2>
+        <ul>
+          <li>
+            Open two windows side by side and join the same match. Do both show
+            the same score?
+          </li>
+          <li>
+            Play with a bad connection:
+            <code>bun run dev --lag 120 --jitter 30</code>. Many games feel
+            perfect on localhost and heavy everywhere else.
+          </li>
+          <li>
+            Play it on a phone. Half of the people you send the link to will.
+          </li>
+          <li>
+            Reload one window in the middle of a match. That player should come
+            back to the same place.
+          </li>
+          <li>
+            Watch somebody play who has never seen it. Do not explain anything.
+          </li>
+        </ul>
+
+        <h2>Put it online</h2>
+        <p>
+          The server of a real-time game is one process that keeps running and
+          holds the matches in its memory. Hosting for static pages cannot run
+          it, and neither can functions that start for each request. You need a
+          small server, or a host that runs processes and lets WebSockets
+          through.
+        </p>
+        <p>
+          A Gamerstack game is an ordinary Bun process:
+          <code>bun run build</code>, then <code>bun run start</code> with
+          <code>GAMERSTACK_SECRET</code> set, and with
+          <code>DATABASE_URL</code> if it keeps scores. Our own
+          <a href="https://bunderhost.kcrz.dev">Bunderhost</a> takes it as it
+          is, with a database and an address; online games there are in early
+          access and are switched on for each account.
+        </p>
+        <p>
+          It does not take much. In our test on a laptop, 140 players in the
+          <a href="../snakes/">snake garden</a> used about a fifth of one
+          processor core.
+        </p>
+
+        <h2>Questions people ask</h2>
+        <h3>Can ChatGPT or Claude make a multiplayer game?</h3>
+        <p>
+          Yes. In a chat you get code that you have to run and fix yourself. A
+          coding agent on your computer, such as Claude Code or Codex, can also
+          start the server, open two players and see what is wrong. That second
+          half is where multiplayer games are won.
+        </p>
+        <h3>Do I have to know how to program?</h3>
+        <p>
+          Not for a small game. You have to know what you want, try it, and say
+          precisely what feels wrong: “the car turns too late” helps, “make it
+          better” does not.
+        </p>
+        <h3>Which other frameworks are there?</h3>
+        <p>
+          <a href="https://colyseus.io">Colyseus</a> is a mature game server for
+          Node.js with rooms and synchronised state, and has clients for engines
+          such as Unity. <a href="https://socket.io">Socket.IO</a> gives you
+          messages and rooms, and leaves the game loop, the smoothing and the
+          state of the match to you. Gamerstack is younger and smaller, and made
+          for browser games that an agent writes.
+        </p>
+        <h3>Which game should I make first?</h3>
+        <p>
+          One you want to play with your friends this evening. For ideas, try
+          the ones we made: <a href="../snakes/">snakes in one garden</a>,
+          <a href="../race/">a race on a kitchen table</a>, and
+          <a href="../durak/">Durak</a>, a card game where only the loser
+          counts. Their
+          <a
+            href="https://github.com/kirill-dev-pro/gamerstack/tree/main/examples"
+            >source is open</a
+          >.
+        </p>
+        <p>
+          Written by <a href="https://kcrz.dev">kcrz</a>, who makes Gamerstack.
+          29 December 2026.
+        </p>
+      </article>
+    </main>
+    <script type="module" src="/src/guide.ts"></script>
+  </body>
+</html>

@@ -21,6 +21,7 @@ export default defineConfig(({ command }) => ({
         page('durak/index.html'),
         page('snakes/index.html'),
         page('race/index.html'),
+        page('how-to-make-a-multiplayer-browser-game/index.html'),
       ],
     },
   },

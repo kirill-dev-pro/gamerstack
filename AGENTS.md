@@ -44,6 +44,9 @@ server, and the old computer does the same with `examples/tanks` after Play. So
 a change in those examples changes the page too. The text below each game is
 there for people and for search engines: keep it true to the rules.
 
+`site/how-to-make-a-multiplayer-browser-game` is an article. The code it prints
+is `site/src/guide`, which its page also runs; `guide.test.ts` compares them.
+
 One demo server runs all of it: `examples/tanks/src/demo.ts`. Try it with
 `bun run server` and `bun run dev` in `site`. A new page needs a line in
 `site/vite.config.ts` and in `site/public/sitemap.xml`.
