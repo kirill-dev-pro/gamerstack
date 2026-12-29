@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [0.4.0] - 2026-12-29
 
 - `sleep: true` on a room: when nobody is in it, `state` and `hidden` are saved
   and the room stops. The next player wakes it, and
