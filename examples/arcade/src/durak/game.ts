@@ -68,6 +68,8 @@ export type Hidden = {
   /** Until the finished turn leaves the table; 0 when it is not finished. */
   resolve: number
   nextId: number
+  /** People who let their time run out and have not moved since. */
+  away: string[]
 }
 
 const card = v.pipe(v.string(), v.maxLength(3))
@@ -362,6 +364,17 @@ function computerMove(ctx: Ctx): void {
   }
 }
 
+/** The people whose move the table waits for. */
+function awaited(state: State): string[] {
+  const people = state.seats.filter((s) => !s.computer && !s.out)
+  const may = (id: string) => {
+    if (state.table.length === 0) return id === state.attacker
+    if (!state.taking && !allBeaten(state)) return id === state.defender
+    return id !== state.defender && !state.passed.includes(id)
+  }
+  return people.map((s) => s.id).filter(may)
+}
+
 /** Time ran out: the game goes on without the person who is away. */
 function timeOut(ctx: Ctx) {
   const { state, hidden } = ctx
@@ -407,6 +420,7 @@ export const durak = room({
     think: 0,
     resolve: 0,
     nextId: 0,
+    away: [],
   }),
   view({ state, hidden, player }): View {
     return { ...state, hand: hidden.hands[player.id] ?? [] }
@@ -428,6 +442,7 @@ export const durak = room({
 
   onInput(ctx) {
     const { state, hidden, player, input } = ctx
+    hidden.away = hidden.away.filter((id) => id !== player.id)
     if (input.type === 'start') {
       if (state.phase === 'over') deal(ctx)
       return
@@ -461,17 +476,18 @@ export const durak = room({
       computerMove(ctx)
       if (hidden.resolve > 0) return
     }
-    // Waiting for somebody whose connection is lost is shorter.
-    const waitingFor =
-      state.table.length === 0
-        ? state.attacker
-        : !state.taking && !allBeaten(state)
-          ? state.defender
-          : ''
-    const lost = room.players.some((p) => p.id === waitingFor && !p.connected)
-    if (lost) hidden.time = Math.min(hidden.time, TIME.lost)
+    // Nobody waits long for those who are away.
+    const slow = awaited(state)
+    const here = (id: string) =>
+      !hidden.away.includes(id) &&
+      room.players.some((p) => p.id === id && p.connected)
+    if (slow.length > 0 && !slow.some(here))
+      hidden.time = Math.min(hidden.time, TIME.away)
     hidden.time -= dt
-    if (hidden.time <= 0) timeOut(ctx)
+    if (hidden.time <= 0) {
+      hidden.away = [...new Set([...hidden.away, ...slow])]
+      timeOut(ctx)
+    }
     state.left = Math.max(0, Math.ceil(hidden.time))
   },
 })

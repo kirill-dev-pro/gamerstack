@@ -2,7 +2,8 @@ import { expect, test } from 'bun:test'
 import { testRoom } from 'gamerstack/testing'
 
 import { durak, type View } from './durak/game'
-import { race } from './race/game'
+import { bestLap, race } from './race/game'
+import { nextPoint, TRACK } from './race/world'
 import { snakes } from './snakes/game'
 
 test('snakes: apples make longer, a crash costs the length and leaves apples', () => {
@@ -122,4 +123,33 @@ test('durak: games come to an end with one durak and all 36 cards', () => {
     }
     expect(games).toBe(1)
   }
+})
+
+test('durak: somebody who walked away does not hold up the table', () => {
+  const match = testRoom(durak, { seed: 2 })
+  match.join('Anna')
+  let seconds = 0
+  while (match.state.phase !== 'over' && seconds++ < 600)
+    match.advanceSeconds(1)
+  expect(match.state.phase).toBe('over')
+  expect(seconds).toBeLessThan(240)
+})
+
+test('race: a person drives all laps and the best one is kept', () => {
+  const match = testRoom(race, { seed: 7 })
+  const anna = match.join('Anna')
+  const car = () => match.state.cars[anna.id]!
+  for (let i = 0; i < 1_200 && match.state.phase !== 'done'; i++) {
+    const { x, y } = car()
+    const far = TRACK.map((p) => Math.hypot(p.x - x, p.y - y))
+    const gate = far.indexOf(Math.min(...far))
+    const aim = nextPoint(gate, 4)
+    const to = Math.atan2(aim.y - y, aim.x - x)
+    match.input(anna, { dx: Math.cos(to), dy: Math.sin(to) })
+    match.advance(3)
+  }
+  expect(car().finished).toBe(true)
+  const lap = match.scoreOf(bestLap, anna)!
+  expect(lap).toBeGreaterThan(5)
+  expect(lap).toBeLessThan(25)
 })

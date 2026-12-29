@@ -10,8 +10,11 @@ export const MAX_SEATS = 4
 /** With fewer people the computer takes the other places. */
 export const COMPANY = 3
 export const ROBOTS = ['Boris', 'Olga', 'Lev', 'Vera', 'Igor', 'Nina']
-/** Seconds to make a move, to move when the connection is lost, to show a result. */
-export const TIME = { turn: 45, lost: 10, over: 12 }
+/**
+ * Seconds to make a move, to move for somebody who is away, and to show a
+ * result.
+ */
+export const TIME = { turn: 30, away: 3, over: 12 }
 
 export const suitOf = (card: Card) => card[0]!
 export const rankOf = (card: Card) => Number(card.slice(1))
