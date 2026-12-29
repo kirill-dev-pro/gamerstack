@@ -8,6 +8,7 @@ Start a game with `bunx gamerstack@latest new my-game`. It installs a skill for 
 - [Skill for agents](https://github.com/kirill-dev-pro/gamerstack/blob/main/packages/gamerstack/skills/gamerstack/SKILL.md): how to make, test and ship a game
 - [Examples](https://github.com/kirill-dev-pro/gamerstack/tree/main/examples): the source of the games below
 - [How to make a multiplayer browser game with an AI agent](https://gamerstack.kcrz.dev/how-to-make-a-multiplayer-browser-game/): a guide with the code of a whole game
+- [Release notes](https://gamerstack.kcrz.dev/releases/): what each version brought, and what to do when updating
 - [npm](https://www.npmjs.com/package/gamerstack)
 
 ## Games made with it

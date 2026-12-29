@@ -6,8 +6,8 @@
   and the room stops. The next player wakes it, and
   `onWake({ state, hidden, room, away })` works out what happened meanwhile. When
   the server stops or is replaced by a new version, such rooms are saved with
-  players in them, and the page returns to them by itself. A game with such a room needs a database; the
-  package creates the table `gamer_rooms`.
+  players in them, and the page returns to them by itself. A game with such a room
+  needs a database; the package creates the table `gamer_rooms`.
 - States travel compressed. In a game of snakes a player gets 3 KB a second
   instead of 11. It takes about 80 KB of memory for each player, and a send
   about twice the processor time.

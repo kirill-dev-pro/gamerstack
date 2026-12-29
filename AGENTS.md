@@ -56,6 +56,13 @@ One demo server runs all of it: `examples/tanks/src/demo.ts`. Try it with
 `bun run server` and `bun run dev` in `site`. A new page needs a line in
 `site/vite.config.ts` and in `site/public/sitemap.xml`.
 
+`releases/<version>.md` holds the release notes, for people who make games:
+`site/releases.ts` prints them all on `/releases/`, and
+`gh release create v<version> --title '<version>: <title>' --notes-file …` puts
+the same file on GitHub once the version is on npm. The first line is the date
+and the title. Small versions go into the file of the one they follow.
+CHANGELOG.md stays the complete list.
+
 A push to main deploys the page (`site.yml`) and publishes the package when its
 version is ahead of npm (`publish.yml`, trusted publishing).
 

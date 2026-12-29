@@ -83,9 +83,10 @@ const ROOMS_PATH = /^\/_gamer\/rooms\/([\w-]{1,40})$/
 const MAX_MESSAGE = 16 * 1024
 const MAX_BUFFERED = 1024 * 1024
 /**
- * States are mostly the same keys again and again, so each connection keeps
- * the last 16 KB as a dictionary. That sends snakes in a quarter of the bytes
- * for twice the processor time of a send, which is small; a larger dictionary
+ * States are mostly the same keys again and again, so each connection keeps a
+ * compressor that remembers what it sent. `16KB` is its memory; it looks back
+ * 2 KB. That sends snakes in a quarter of the bytes
+ * for twice the processor time of a send, which is small; a larger one
  * costs more and saves hardly anything. Inputs are too short to compress.
  */
 const COMPRESSION = { compress: '16KB', decompress: false } as const

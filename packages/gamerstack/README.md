@@ -21,7 +21,8 @@ The skill (`.agents/skills/gamerstack`) covers the rules, the page, how to try a
 game with two players, and putting it online. In a game that exists already,
 `bunx gamerstack skills` installs or updates it.
 
-Early: the API may change. Without the starter, install `bun add gamerstack` and
+Early: the API may change; the
+[release notes](https://gamerstack.kcrz.dev/releases/) say how. Without the starter, install `bun add gamerstack` and
 `bun add -d vite`.
 
 ```ts

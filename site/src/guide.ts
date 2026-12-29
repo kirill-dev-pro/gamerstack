@@ -1,13 +1,12 @@
 // The article about making a multiplayer game. The game in it is the code it
 // prints, src/guide/game.ts, with its room running in this page.
-import '@fontsource-variable/ubuntu-sans-mono'
 import type { ServerFrame } from '../../packages/gamerstack/src/protocol.ts'
 
 import { Interpolator } from '../../packages/gamerstack/src/interpolation.ts'
 import { RoomInstance } from '../../packages/gamerstack/src/room-instance.ts'
 import { Scheduler } from '../../packages/gamerstack/src/scheduler.ts'
 import { game } from './guide/game.ts'
-import './guide.css'
+import './copy.ts'
 
 const { tag } = game.rooms
 type State = ReturnType<typeof tag.state>
@@ -133,18 +132,3 @@ requestAnimationFrame(function frame() {
   if (stop) draw()
   requestAnimationFrame(frame)
 })
-
-for (const editor of document.querySelectorAll('.editor')) {
-  const button = editor.querySelector('button')!
-  const code = editor.querySelector('code')!
-  button.addEventListener('click', async () => {
-    try {
-      await navigator.clipboard.writeText(code.textContent!)
-      button.textContent = 'Copied'
-    } catch {
-      getSelection()?.selectAllChildren(code)
-      button.textContent = 'Selected'
-    }
-    setTimeout(() => (button.textContent = 'Copy'), 2_000)
-  })
-}
