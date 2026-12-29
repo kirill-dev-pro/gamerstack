@@ -186,6 +186,8 @@ export function hero(wake: () => void) {
 
 /** The controller is plugged into the ice. */
 function cable(ctx: Ctx, view: View, own: DOMRect, plug: DOMRect) {
+  // Only a touch screen has one.
+  if (plug.width === 0) return
   const x = plug.left - own.left + plug.width * 0.5
   const y = plug.top - own.top + 6
   ctx.strokeStyle = COLOR.ink

@@ -1,6 +1,6 @@
-// The controller under the ice. It is pressed by a thumb or a mouse, and it
-// also shows what the penguin does while the keys, the mouse on the ice or the
-// computer play, so that one look at it explains the game.
+// The controller under the ice on a touch screen. It also shows what the
+// penguin does while the computer plays, so that one look at it explains the
+// game.
 import type { Ctx } from './draw.ts'
 import type { Penguin } from './game.ts'
 import type { Direction } from './thumb.ts'
