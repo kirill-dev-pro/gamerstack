@@ -9,5 +9,5 @@ export const game = gamerstack({
   rooms: { ...tanks.rooms, floe },
   leaderboards: tanks.leaderboards,
   data: tanks.data,
-  origins: ['https://kirill-dev-pro.github.io'],
+  origins: ['https://gamerstack.kcrz.dev', 'https://kirill-dev-pro.github.io'],
 })
