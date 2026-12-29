@@ -5,9 +5,14 @@ import type { Leaderboard, Player, PlayerData, RoomDefinition } from './game.ts'
 import type { EndReason, ServerFrame } from './protocol.ts'
 
 import { mergeScore } from './records.ts'
-import { RoomInstance } from './room-instance.ts'
+import { RoomInstance, type SavedRoom } from './room-instance.ts'
 
-export type TestRoom<S extends object, I extends StandardSchemaV1, H> = {
+export type TestRoom<
+  S extends object,
+  I extends StandardSchemaV1,
+  H,
+  V extends object = S,
+> = {
   readonly state: S
   readonly hidden: H
   readonly players: readonly Player[]
@@ -23,8 +28,13 @@ export type TestRoom<S extends object, I extends StandardSchemaV1, H> = {
   advance(ticks?: number): void
   /** Runs as many ticks as fit into `seconds` of game time. */
   advanceSeconds(seconds: number): void
+  /**
+   * Everybody leaves, the room is saved, and it goes on `awayMs` later. For a
+   * room with `sleep`. `state` and `hidden` are other objects after it.
+   */
+  sleep(awayMs?: number): void
   /** What the player sees: the whole state, or `view()`. */
-  viewOf(player: Player): object
+  viewOf(player: Player): V
   scoreOf(board: Leaderboard, player: Player): number | undefined
   dataOf<T>(data: PlayerData<T>, player: Player): T
 }
@@ -34,11 +44,12 @@ export function testRoom<
   S extends object,
   I extends StandardSchemaV1,
   H = undefined,
+  V extends object = S,
 >(
-  definition: RoomDefinition<S, I, H>,
+  definition: RoomDefinition<S, I, H, V>,
   options: { seed?: number } = {},
-): TestRoom<S, I, H> {
-  const events: TestRoom<S, I, H>['events'] = []
+): TestRoom<S, I, H, V> {
+  const events: TestRoom<S, I, H, V>['events'] = []
   const scores = new Map<Leaderboard, Map<string, number>>()
   const saved = new Map<PlayerData, Map<string, string>>()
   const states = new Map<string, object>()
@@ -47,24 +58,28 @@ export function testRoom<
   let joined = 0
   let elapsed = 0
 
-  const instance = new RoomInstance({
-    id: 'r_test',
-    type: 'test',
-    definition,
-    seed: options.seed ?? 1,
-    elapsed: () => elapsed,
-    sink: {
-      send(playerId, json) {
-        const frame = JSON.parse(json) as ServerFrame
-        for (const message of Array.isArray(frame) ? frame : [frame])
-          if (message.t === 'f') states.set(playerId, message.s)
-        return true
+  const open = (saved?: SavedRoom): RoomInstance =>
+    new RoomInstance({
+      id: 'r_test',
+      type: 'test',
+      definition,
+      seed: options.seed ?? 1,
+      elapsed: () => elapsed,
+      ...(saved ? { saved } : {}),
+      sink: {
+        kick: (id) => instance.leave(id),
+        send(playerId, json) {
+          const frame = JSON.parse(json) as ServerFrame
+          for (const message of Array.isArray(frame) ? frame : [frame])
+            if (message.t === 'f') states.set(playerId, message.s)
+          return true
+        },
+        event: (to, event, data) => void events.push({ to, event, data }),
+        ended: (reason) => void (ended = reason),
+        error: (error) => void (failure ??= { error }),
       },
-      event: (to, event, data) => void events.push({ to, event, data }),
-      ended: (reason) => void (ended = reason),
-      error: (error) => void (failure ??= { error }),
-    },
-  })
+    })
+  let instance = open()
   const checked = <T>(run: () => T): T => {
     const result = run()
     if (failure) {
@@ -136,10 +151,22 @@ export function testRoom<
         advance(Math.round(seconds * definition.tickRate))
       else elapsed += seconds * 1_000
     },
+    sleep(awayMs = 0) {
+      if (!definition.sleep)
+        throw new Error('[gamerstack] this room does not have `sleep: true`')
+      for (const player of instance.players)
+        checked(() => instance.leave(player.id))
+      if (ended) throw new Error('[gamerstack] the room is over')
+      // Through text, as in the database.
+      const saved = JSON.parse(JSON.stringify(instance.snapshot())) as SavedRoom
+      elapsed = 0
+      instance = open(saved)
+      checked(() => instance.wake(awayMs))
+    },
     viewOf(player) {
       instance.setConnected(player.id, true)
       checked(() => undefined)
-      return states.get(player.id) ?? {}
+      return (states.get(player.id) ?? {}) as V
     },
     scoreOf: (board, player) => scores.get(board)?.get(player.id),
     dataOf: (data, player) => dataOf(data, player.id),

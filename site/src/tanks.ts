@@ -45,6 +45,7 @@ class Demo {
           if (player === PILOTS[0]) this.#receive(json)
           return true
         },
+        kick() {},
         ended() {},
         error: (error) => console.error(error),
       },

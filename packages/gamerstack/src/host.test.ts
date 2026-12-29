@@ -313,6 +313,7 @@ test('the events of a tick travel with its state in one message', async () => {
     elapsed: () => 0,
     sink: {
       send: (_, json) => frames.push([JSON.parse(json)].flat()) > 0,
+      kick() {},
       ended() {},
       error() {},
     },

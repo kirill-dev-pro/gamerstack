@@ -116,12 +116,15 @@ alone. Elsewhere a second tab is the same player, and the match moves there.
   it is compared for each player and costs more.
 - **Guests need no sign-up.** The browser keeps a signed identity. A lost
   connection keeps its place for 20 seconds, and the client returns by itself.
-- **Rooms live in memory.** A crash ends the matches in them.
+- **Rooms live in memory.** A crash ends the matches in them. An empty room is
+  gone after 30 seconds, unless it [sleeps](#rooms-that-sleep).
+- **States travel compressed**, and `sample()` draws as little in the past as the
+  connection allows, usually 50 to 100 ms.
 
 ## The own player without a delay
 
 `sample()` is a little in the past, and an input needs a round trip, so the own
-player answers to a key about 100 ms and a round trip later. In a game of snakes
+player answers to a key up to 100 ms and a round trip later. In a game of snakes
 nobody minds. Where it matters, give `join` the function that moves a player in
 `tick`, from a file that the server and the page share:
 
@@ -147,17 +150,73 @@ as a new start elsewhere, is shown at once.
 - What others do is not known in advance. Shots, hits and scores come from the
   server, and it does not turn back time to where a shooter saw the target.
 
+## Rooms that sleep
+
+A game of chess over days, a farm, a world one comes back to: with `sleep: true`
+a room that everybody has left is saved, costs nothing, and goes on when the
+next player comes.
+
+```ts
+const farm = room({
+  sleep: true,
+  // …
+  onWake({ state, away }) {
+    // `away` ms passed with nobody here: what has grown meanwhile?
+    for (const plant of Object.values(state.plants)) plant.age += away / 1000
+  },
+})
+```
+
+- A private room is found by its code, for 30 days after the last visit. A
+  public one is what `join('farm')` opens when no other has a free place.
+- **Nothing runs while it sleeps**, so the server can stop too. What happens over
+  time is worked out in `onWake`, not simulated.
+- `onLeave` runs before the room sleeps, and `onJoin` when somebody comes back.
+  A player has the same `id`: keep in `state` what is theirs.
+- When the server stops or a new version replaces it, these rooms are saved with
+  players in them, and the page returns to them by itself: `onLeave` and `onJoin`
+  run, and the new version goes on where the old one was. A crash still loses what happened since the room last slept.
+- `state` and `hidden` must be plain data, and the game needs a database.
+
+## Large worlds
+
+Everybody gets the whole state. When the world is larger than a screen, give each
+player what is around them:
+
+```ts
+view: ({ state, player }) => ({
+  ...state,
+  ships: nearby(state.ships, state.ships[player.id], 900),
+}),
+```
+
+With 2,000 things and 16 players this sent 14 KB a second to each instead of 260,
+before compression, for twice the processor time of a tick: 0.6 ms. `match.state`
+has the type that `view` returns.
+
+## Who is in a room
+
+- `client.rooms('arena')` lists the public rooms, with their players and whether
+  there is a place; `join('arena', { id })` enters one.
+- `room.kick(player)` puts somebody out of the room for good. Whose right that is
+  the game decides; `room.players[0]` has been there longest.
+- `maxSpectators: 20` lets people watch: `join('arena', { watch: true })`, also
+  with a `code` or an `id`. A spectator has no place, sends nothing and is not in
+  `room.players`; `match.spectators` counts them. In a room with a `view` they
+  are its `player`, with an id that is not in the state.
+
 ## Saves and leaderboards
 
 ```ts
 const kills = leaderboard({ keep: 'total' }) // or 'best', 'latest'; order: 'asc' for lap times
+const wins = leaderboard({ keep: 'total', periods: ['day', 'week'] })
 const profile = playerData({
   schema: v.object({ level: v.number() }),
   initial: () => ({ level: 1 }),
 })
 export const game = gamerstack({
   rooms,
-  leaderboards: { kills },
+  leaderboards: { kills, wins },
   data: { profile },
 })
 ```
@@ -168,8 +227,13 @@ database: a player's data is read before they join, and writes are sent together
 about once a second. A crash can lose the last second. A write that is retried
 counts once.
 
+`client.leaderboard('wins', { period: 'week' })` reads the board of this week.
+Days and weeks begin at midnight UTC, a week on Monday, and a board has only the
+periods it declares: each one is another row to write.
+
 The database is SQLite: `.gamerstack/game.db` in development, `DATABASE_URL` in
-production. A game that declares neither needs no database.
+production. A game that declares neither, and has no room that sleeps, needs no
+database.
 
 ## A page somewhere else
 

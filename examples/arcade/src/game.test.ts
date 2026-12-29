@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test'
 import { testRoom } from 'gamerstack/testing'
 
-import { durak, type View } from './durak/game'
+import { durak } from './durak/game'
 import { bestLap, race } from './race/game'
 import { nextPoint, TRACK } from './race/world'
 import { snakes } from './snakes/game'
@@ -90,7 +90,7 @@ test('durak: cards at once, hidden from the others, taken over and left', () => 
   const match = testRoom(durak, { seed: 4 })
   const anna = match.join('Anna')
   match.advance(1)
-  const hand = () => (match.viewOf(anna) as View).hand
+  const hand = () => match.viewOf(anna).hand
   expect(match.state.seats).toHaveLength(3)
   expect(hand().length).toBeGreaterThanOrEqual(5)
   const boris = match.join('Boris')

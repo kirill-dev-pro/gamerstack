@@ -7,7 +7,7 @@ export function play(root: HTMLElement): void {
   const shell = new Shell(root, 'durak', (match) => {
     const show = () => {
       const { state, me } = match
-      table.show(state as Parameters<Table['show']>[0], me)
+      table.show(state, me)
       shell.headline(
         state.phase !== 'over'
           ? ''

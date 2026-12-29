@@ -12,8 +12,12 @@ match.sample() // the state for this frame, motion made smooth: draw this
 match.send(input)
 match.onEvent('boom', (data) => {}) // room.send(...) from the server
 match.on('state', (state) => {}) // a newer state arrived
-match.on('end', (reason) => {}) // 'ended', 'lost', 'replaced', …
+match.on('end', (reason) => {}) // 'ended', 'lost', 'kicked', 'replaced', …
 await client.leaderboard('wins', { limit: 10 }) // [{ name, score, … }]
+await client.leaderboard('today', { period: 'day' }) // needs `periods`
+await client.rooms('arena') // [{ id, players, maxPlayers, open, … }], public ones
+await client.join('arena', { id }) // one of them
+await client.join('arena', { code, watch: true }) // needs `maxSpectators`
 ```
 
 `join` resolves when the first state is there, so `on('state')` reports only the
@@ -25,7 +29,7 @@ import brings the rules and the server package into the browser.
 `main.ts` of Coin Rush already joins, invites, returns after a lost connection
 or a reload, and shows errors. Keep that part and change the rest.
 `JoinError` has an English `message`; in another language choose the text by
-`error.code`: `no_room`, `full`, `network`, or anything else. Ask for a name, or
+`error.code`: `no_room`, `full`, `kicked`, `network`, or anything else. Ask for a name, or
 give one: without it a player is called "Guest 1a2b".
 
 For a game in motion:
@@ -33,7 +37,8 @@ For a game in motion:
 - Draw with `requestAnimationFrame` from `sample()`. Every number that moves on
   screen needs a line in `interpolate`, or it jogs 20 times a second.
   `'linear'` is for numbers, `'angle'` for radians.
-- `sample()` is the whole state as it was 100 ms ago, and `onEvent` waits for the
+- `sample()` is the whole state as it was a moment ago, 50 to 100 ms on a good
+  connection and more on a bad one, and `onEvent` waits for the
   same moment, so a shot leaves the gun and the burst comes when it lands. Take
   everything on the field from `sample()`; mixed with `match.state` it falls
   apart.
@@ -56,13 +61,12 @@ needs `origins: ['https://my.site']` in `gamerstack({ … })` and
 
 ## Your own player feels slow
 
-`sample()` draws 100 ms in the past, and an input needs a round trip. For most
+`sample()` draws up to 100 ms in the past, and an input needs a round trip. For most
 games this is fine. If steering feels heavy:
 
 1. show what a press does at once, before the server answers: a turn, a flash
    at the muzzle, a sound;
-2. lower the delay with `connect({ delayMs: 60 })`;
-3. predict it. Move what `tick` does to one player into a function in
+2. predict it. Move what `tick` does to one player into a function in
    `world.ts`, call it in `tick`, and give it to `join` as well:
 
 ```ts
@@ -81,8 +85,8 @@ const match = await client.join('arena', {
 })
 ```
 
-`sample()` then has the own player in the present and everybody else 100 ms in
-the past. To keep the two apart:
+`sample()` then has the own player in the present and everybody else a
+moment in the past. To keep the two apart:
 
 - `step` does for the own player all that `tick` does, with the same conditions:
   the phase, `alive`, walls. It changes only `own`. Where it differs from `tick`,

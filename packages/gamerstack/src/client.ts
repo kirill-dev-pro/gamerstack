@@ -1,7 +1,8 @@
 // The browser side: joins rooms, keeps the state, survives lost connections.
 //
 // Browser code: no Bun APIs, and only types from the game.
-import type { Game, RoomInput, RoomState } from './game.ts'
+import type { Game, Period, RoomInput, RoomView } from './game.ts'
+import type { RoomListing } from './host.ts'
 import type { At, Predict, PredictContext } from './prediction.ts'
 import type {
   ClientMessage,
@@ -26,6 +27,7 @@ export type {
   Predict,
   PredictContext,
   RefusalCode,
+  RoomListing,
   ScoreRow,
 }
 
@@ -40,7 +42,10 @@ export type ConnectOptions = {
    * alone. Default: `tab` on localhost, `browser` elsewhere.
    */
   identity?: 'browser' | 'tab'
-  /** How far behind the newest state `sample()` draws, ms. Default 100. */
+  /**
+   * How far behind the newest state `sample()` draws, ms. Default: as little as
+   * the connection allows, usually 50 to 100.
+   */
   delayMs?: number
 }
 
@@ -48,6 +53,13 @@ export type JoinOptions = {
   /** Open a private room; friends enter it with `match.code`. */
   private?: boolean
   code?: string
+  /** One public room, from `client.rooms()`. */
+  id?: string
+  /**
+   * Only watch, in a room with `maxSpectators`. Without a code or an id: any
+   * public match that is being played.
+   */
+  watch?: boolean
 }
 
 export type MatchEvents<S> = {
@@ -77,7 +89,9 @@ export type Match<S = unknown, I = unknown> = {
   /** Null in a public room. */
   readonly code: string | null
   readonly players: readonly PlayerInfo[]
-  /** The newest state received. */
+  /** How many people only watch. */
+  readonly spectators: number
+  /** The newest state received: what `view` returns, if the room has one. */
   readonly state: S
   /** Round trip to the server, ms; null until measured. */
   readonly latency: number | null
@@ -103,7 +117,7 @@ export type Match<S = unknown, I = unknown> = {
 
 /** A match in one of the game's rooms: `MatchOf<typeof game, 'arena'>`. */
 export type MatchOf<G extends Game, K extends keyof G['rooms']> = Match<
-  RoomState<G['rooms'][K]>,
+  RoomView<G['rooms'][K]>,
   RoomInput<G['rooms'][K]>
 >
 
@@ -112,13 +126,19 @@ export type GameClient<G extends Game> = {
     room: K,
     options?: JoinOptions & {
       /** Moves the own player at once, before the server answers. */
-      predict?: Predict<RoomState<G['rooms'][K]>, RoomInput<G['rooms'][K]>, P>
+      predict?: Predict<RoomView<G['rooms'][K]>, RoomInput<G['rooms'][K]>, P>
     },
   ): Promise<MatchOf<G, K>>
   leaderboard(
     name: keyof G['leaderboards'] & string,
-    options?: { limit?: number },
+    options?: {
+      limit?: number
+      /** Only what was scored today or this week; see `periods`. */
+      period?: Period
+    },
   ): Promise<ScoreRow[]>
+  /** The public rooms open now. `join(room, { id })` enters one of them. */
+  rooms(room: keyof G['rooms'] & string): Promise<RoomListing[]>
 }
 
 const TOKEN_KEY = 'gamerstack.player'
@@ -145,14 +165,24 @@ export function connect<G extends Game>(
           ...(options.name === undefined ? {} : { name: options.name }),
           ...(joinOptions.private ? { private: true } : {}),
           ...(joinOptions.code === undefined ? {} : { code: joinOptions.code }),
+          ...(joinOptions.id === undefined ? {} : { id: joinOptions.id }),
+          ...(joinOptions.watch ? { watch: true } : {}),
         },
-        joinOptions.predict as Predict | undefined,
+        // Somebody who watches has nobody to move.
+        joinOptions.watch ? undefined : (joinOptions.predict as Predict),
       )
       await match.start()
       return match as never
     },
-    async leaderboard(name, { limit = 10 } = {}) {
+    async rooms(room) {
+      const response = await fetch(new URL(`/_gamer/rooms/${room}`, base))
+      if (!response.ok)
+        throw new Error(`[gamerstack] rooms of ${room}: ${response.status}`)
+      return ((await response.json()) as { rooms: RoomListing[] }).rooms
+    },
+    async leaderboard(name, { limit = 10, period } = {}) {
       const url = new URL(`/_gamer/leaderboards/${name}?limit=${limit}`, base)
+      if (period) url.searchParams.set('period', period)
       const response = await fetch(url)
       if (!response.ok)
         throw new Error(`[gamerstack] leaderboard ${name}: ${response.status}`)
@@ -201,10 +231,12 @@ class LiveMatch {
   id = ''
   code: string | null = null
   players: readonly PlayerInfo[] = []
+  spectators = 0
   state: object = {}
   latency: number | null = null
   connected = false
-  #release = ''
+  /** The version that holds the match; null once it has given it away. */
+  #release: string | null = null
   #socket: WebSocket | null = null
   #interpolator = new Interpolator()
   #predictor: Predictor | null = null
@@ -319,7 +351,7 @@ class LiveMatch {
     return new Promise((done, fail) => {
       // The address names the version, so a player returns to the process
       // that holds their match while a new one takes everybody else.
-      const path = this.#joined ? `/_gamer/${this.#release}/ws` : '/_gamer/ws'
+      const path = this.#release ? `/_gamer/${this.#release}/ws` : '/_gamer/ws'
       const url = new URL(path, this.base)
       url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:'
       const socket = new WebSocket(url)
@@ -390,6 +422,7 @@ class LiveMatch {
         this.#interpolator = new Interpolator(
           message.interpolate,
           this.options.delayMs,
+          message.stateMs,
         )
         if (this.#predictor) this.#predictor.reconnected()
         else if (this.predict && message.tickRate)
@@ -411,6 +444,7 @@ class LiveMatch {
         break
       case 'players':
         this.players = message.players
+        this.spectators = message.spectators
         this.#emit('own:players', message.players)
         break
       case 'e':
@@ -491,10 +525,12 @@ class LiveMatch {
         },
         (error: JoinError) => {
           if (this.#over) return
+          // The room sleeps, and only the new version may wake it.
+          if (error.code === 'draining') this.#release = null
           // Refused means the server is there and the match is not.
-          const over =
-            error.code !== 'network' || Date.now() - this.#lostAt > RETURN_MS
-          if (over) this.#finish('lost')
+          const again = error.code === 'network' || error.code === 'draining'
+          const over = !again || Date.now() - this.#lostAt > RETURN_MS
+          if (over) this.#finish(error.code === 'kicked' ? 'kicked' : 'lost')
           else this.#return(Math.min(waitMs * 2, 3_000))
         },
       )

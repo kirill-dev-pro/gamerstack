@@ -5,7 +5,7 @@ import { randomBytes } from 'node:crypto'
 import { mkdir } from 'node:fs/promises'
 import { join, normalize, resolve } from 'node:path'
 
-import type { Game } from './game.ts'
+import type { Game, Period } from './game.ts'
 import type { HostLimits, Session } from './host.ts'
 import type { ScoreRow, Store } from './records.ts'
 import type { HistogramSnapshot } from './stats.ts'
@@ -13,7 +13,7 @@ import type { HistogramSnapshot } from './stats.ts'
 import { GameHost } from './host.ts'
 import { LibsqlStore } from './libsql-store.ts'
 import { CLOSE } from './protocol.ts'
-import { Records } from './records.ts'
+import { keepsAnything, Records } from './records.ts'
 import { startTelemetry, type TelemetryConfig } from './telemetry.ts'
 import { startWatchdog } from './watchdog.ts'
 
@@ -79,8 +79,18 @@ type SocketData = {
 
 const SOCKET_PATH = /^\/_gamer\/(?:[\w-]{1,64}\/)?ws$/
 const BOARD_PATH = /^\/_gamer\/leaderboards\/([\w-]{1,40})$/
+const ROOMS_PATH = /^\/_gamer\/rooms\/([\w-]{1,40})$/
 const MAX_MESSAGE = 16 * 1024
 const MAX_BUFFERED = 1024 * 1024
+/**
+ * States are mostly the same keys again and again, so each connection keeps
+ * the last 16 KB as a dictionary. That sends snakes in a quarter of the bytes
+ * for twice the processor time of a send, which is small; a larger dictionary
+ * costs more and saves hardly anything. Inputs are too short to compress.
+ */
+const COMPRESSION = { compress: '16KB', decompress: false } as const
+/** Shorter messages, such as the answer to a ping, go as they are. */
+const COMPRESS_FROM = 100
 const HELLO_MS = 10_000
 const BOARD_CACHE_MS = 2_000
 const READY_MS = 4_000
@@ -159,13 +169,23 @@ export async function serveGame(
       return Response.json({ error: 'no such leaderboard' }, { status: 404 })
     const asked = Number(url.searchParams.get('limit') ?? 10)
     const limit = Math.min(100, Math.max(1, Math.floor(asked) || 10))
-    let cached = boards.get(name)
+    const period = url.searchParams.get('period') as Period | null
+    if (period !== null && !game.leaderboards[name]!.periods.includes(period))
+      return Response.json(
+        { error: 'this leaderboard does not declare such a period' },
+        { status: 404 },
+      )
+    const key = `${name}@${period}`
+    let cached = boards.get(key)
     if (!cached || performance.now() - cached.at > BOARD_CACHE_MS) {
       // Read once for everybody: a popular page must not reach the database
       // with every visitor.
-      cached = { at: performance.now(), rows: records.top(name, 100) }
-      cached.rows.catch(() => boards.delete(name))
-      boards.set(name, cached)
+      cached = {
+        at: performance.now(),
+        rows: records.top(name, 100, period ?? undefined),
+      }
+      cached.rows.catch(() => boards.delete(key))
+      boards.set(key, cached)
     }
     try {
       const rows = (await cached.rows).slice(0, limit)
@@ -253,6 +273,17 @@ export async function serveGame(
         response.headers.set('access-control-allow-origin', '*')
         return response
       }
+      const kind = ROOMS_PATH.exec(url.pathname)?.[1]
+      if (kind && Object.hasOwn(game.rooms, kind))
+        return Response.json(
+          { rooms: host.list(kind) },
+          {
+            headers: {
+              'access-control-allow-origin': '*',
+              'cache-control': 'no-store',
+            },
+          },
+        )
       // A page is no answer to a program that asks for something missing.
       if (/^\/(_gamer|api)\//.test(url.pathname) || !clientDir)
         return new Response('Not found', { status: 404 })
@@ -267,9 +298,12 @@ export async function serveGame(
       idleTimeout: 30,
       maxPayloadLength: MAX_MESSAGE,
       backpressureLimit: MAX_BUFFERED,
-      perMessageDeflate: false,
+      perMessageDeflate: COMPRESSION,
       open(ws) {
-        const out = lagged(options.network, (json) => ws.send(json) > 0)
+        const out = lagged(
+          options.network,
+          (json) => ws.send(json, json.length >= COMPRESS_FROM) > 0,
+        )
         const session = host.connect({
           send: out,
           close: (code, reason) =>
@@ -304,7 +338,7 @@ export async function serveGame(
   let stopped: Promise<void> | null = null
   const stop = () =>
     (stopped ??= (async () => {
-      host.closeAll('shutdown')
+      await host.shutdown()
       await records?.close()
       await telemetry?.stop()
       watchdog?.stop()
@@ -357,9 +391,7 @@ async function openRecords(
   production: boolean,
   report: (error: unknown, where: string) => void,
 ): Promise<Records | null> {
-  const keeps =
-    Object.keys(game.leaderboards).length + Object.keys(game.data).length > 0
-  if (!keeps) return null
+  if (!keepsAnything(game)) return null
   let { database } = options
   if (!database) {
     if (production)
@@ -370,7 +402,14 @@ async function openRecords(
     database = { url: 'file:.gamerstack/game.db' }
   }
   const store =
-    'write' in database ? database : await LibsqlStore.connect(database)
+    'write' in database
+      ? database
+      : await LibsqlStore.connect(
+          database,
+          Object.keys(game.leaderboards).filter(
+            (name) => game.leaderboards[name]!.periods.length > 0,
+          ),
+        )
   return new Records(game, store, (error) => report(error, 'records.write'))
 }
 

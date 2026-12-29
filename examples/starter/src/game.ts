@@ -30,7 +30,7 @@ type Hidden = {
 
 const axis = v.pipe(v.number(), v.minValue(-1), v.maxValue(1))
 
-export const mostCoins = leaderboard({ keep: 'best' })
+export const mostCoins = leaderboard({ keep: 'best', periods: ['day'] })
 
 // Shorter numbers make smaller messages.
 const round = (value: number) => Math.round(value * 10) / 10

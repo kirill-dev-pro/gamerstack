@@ -110,6 +110,7 @@ function match(
         if (id === 'me') post('down', () => receive(json))
         return true
       },
+      kick() {},
       ended() {},
       error(error) {
         throw error

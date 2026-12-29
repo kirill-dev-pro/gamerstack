@@ -15,13 +15,29 @@ export type PlayerRecords = {
 export type RoomSink = {
   /** False when the client reads slower than it is sent to. */
   send(playerId: string, json: string): boolean
+  /** `room.kick()`: whoever owns the room lets the player leave. */
+  kick(playerId: string): void
   /** Sees every `room.send()`; the message itself goes through `send`. */
   event?(to: string, event: string, data: unknown): void
   ended(reason: EndReason): void
   error(error: unknown, where: string): void
 }
 
+/** A room nobody is in, as plain data. */
+export type SavedRoom = {
+  state: object
+  hidden?: unknown
+  tick: number
+  time: number
+  locked: boolean
+  /** Who was in it: they may return to a locked room. */
+  known: string[]
+  banned: string[]
+}
+
 type Entry = {
+  /** Sees everything and is nobody: no handler hears of a spectator. */
+  watching: boolean
   player: { id: string; name: string; connected: boolean }
   inputs: { value: unknown; n: number }[]
   /** The number of the last input handled, and the one the client knows of. */
@@ -40,6 +56,8 @@ const MAX_FAILED_TICKS = 3
 /** Events kept for a client that is not reading. */
 const MAX_WAITING = 20
 const DEFAULT_SEND_RATE = 20
+/** Players a sleeping room remembers; a world may have had thousands. */
+const MAX_KNOWN = 500
 
 /** mulberry32: small, fast and the same everywhere. */
 export function seededRandom(seed: number): () => number {
@@ -51,6 +69,17 @@ export function seededRandom(seed: number): () => number {
     t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
     return ((t ^ (t >>> 14)) >>> 0) / 4_294_967_296
   }
+}
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value)
+
+/** What an older version saved; fields it did not have start as new. */
+function restored<T>(fresh: T, saved: unknown): T {
+  if (saved === undefined) return fresh
+  return isRecord(fresh) && isRecord(saved)
+    ? ({ ...fresh, ...saved } as T)
+    : (saved as T)
 }
 
 export class RoomInstance {
@@ -66,6 +95,9 @@ export class RoomInstance {
   #records = new WeakMap<Player, PlayerRecords>()
   #sent: object = {}
   #tick = 0
+  #known: Set<string>
+  #banned: Set<string>
+  #kicked: string[] = []
   #elapsed: () => number
   #sendRate: number
   #failedTicks = 0
@@ -84,21 +116,35 @@ export class RoomInstance {
     sink: RoomSink
     /** Time since the room opened, for turn-based rooms. */
     elapsed: () => number
+    /** The room as it fell asleep. */
+    saved?: SavedRoom
   }) {
     this.id = options.id
     this.type = options.type
     this.code = options.code ?? null
     this.definition = options.definition
     this.#sink = options.sink
-    this.#elapsed = options.elapsed
+    const { saved } = options
+    this.#elapsed = saved
+      ? () => saved.time + options.elapsed()
+      : options.elapsed
+    this.#tick = saved?.tick ?? 0
+    this.locked = saved?.locked ?? false
+    this.#known = new Set(saved?.known)
+    this.#banned = new Set(saved?.banned)
     const { tickRate } = options.definition
     this.#sendRate = Math.min(
       options.definition.sendRate ?? DEFAULT_SEND_RATE,
       tickRate ?? Infinity,
     )
-    this.state = options.definition.state() as object
+    this.state = restored(options.definition.state() as object, saved?.state)
     cloneState(this.state)
-    this.hidden = options.definition.hidden?.()
+    this.hidden = restored(
+      options.definition.hidden?.() as unknown,
+      saved?.hidden,
+    )
+    // Told when the room opens, not when it is to be saved.
+    if (options.definition.sleep) cloneState(this.hidden, 'hidden')
 
     const players = () => this.players
     const tick = () => this.#tick
@@ -124,6 +170,11 @@ export class RoomInstance {
         this.#ending = true
         if (this.#depth === 0) this.close('ended')
       },
+      kick: ({ id }) => {
+        this.#banned.add(id)
+        this.#kicked.push(id)
+        if (this.#depth === 0) this.#settle()
+      },
       score: (board, player, value) => {
         if (!Number.isFinite(value))
           throw new TypeError(`[gamerstack] ${value} is not a score`)
@@ -135,11 +186,20 @@ export class RoomInstance {
   }
 
   get players(): readonly Player[] {
-    return [...this.#entries.values()].map((entry) => entry.player)
+    const players: Player[] = []
+    for (const { watching, player } of this.#entries.values())
+      if (!watching) players.push(player)
+    return players
   }
 
   get size(): number {
-    return this.#entries.size
+    return this.#entries.size - this.spectators
+  }
+
+  get spectators(): number {
+    let count = 0
+    for (const { watching } of this.#entries.values()) if (watching) count++
+    return count
   }
 
   get ended(): boolean {
@@ -151,12 +211,82 @@ export class RoomInstance {
     return tickRate ? (this.#tick * 1_000) / tickRate : this.#elapsed()
   }
 
+  /** The longest time between two states while something moves, ms. */
+  get stateMs(): number | null {
+    const { tickRate } = this.definition
+    if (!tickRate) return null
+    return (Math.ceil(tickRate / this.#sendRate) * 1_000) / tickRate
+  }
+
   has(playerId: string): boolean {
     return this.#entries.has(playerId)
   }
 
+  /** Was in this room before; a locked one lets them in. */
+  knows(playerId: string): boolean {
+    return this.#known.has(playerId)
+  }
+
+  isBanned(playerId: string): boolean {
+    return this.#banned.has(playerId)
+  }
+
+  /** What `saved` takes. Throws when the game keeps more than plain data. */
+  snapshot(): SavedRoom {
+    return {
+      state: cloneState(this.state),
+      hidden: cloneState(this.hidden, 'hidden'),
+      tick: this.#tick,
+      time: this.time,
+      locked: this.locked,
+      known: [...this.#known],
+      banned: [...this.#banned],
+    }
+  }
+
+  /** Once, before anybody joins a room that was saved. */
+  wake(away: number): void {
+    this.#handle('onWake', { away })
+    this.#settle()
+  }
+
+  /** It is saved and goes on elsewhere: nothing happens here any more. */
+  retire(): void {
+    // For whoever still watches.
+    this.broadcast({ t: 'end', reason: 'ended' })
+    this.#ended ??= 'shutdown'
+  }
+
+  /** Shows the room to somebody who has no part in it. */
+  watch(id: string): void {
+    this.#enter({ id, name: '' }, true)
+    this.#sendPlayers()
+    this.#flush()
+    this.#deliver()
+  }
+
   join(who: { id: string; name: string }, records: PlayerRecords): Player {
+    const entry = this.#enter(who, false)
+    this.#records.set(entry.player, records)
+    if (this.definition.sleep) {
+      this.#known.delete(who.id)
+      this.#known.add(who.id)
+      for (const id of this.#known) {
+        if (this.#known.size <= MAX_KNOWN) break
+        this.#known.delete(id)
+      }
+    }
+    this.#handle('onJoin', { player: entry.player })
+    this.#sendPlayers()
+    this.#flush()
+    this.#deliver()
+    this.#settle()
+    return entry.player
+  }
+
+  #enter(who: { id: string; name: string }, watching: boolean): Entry {
     const entry: Entry = {
+      watching,
       player: { id: who.id, name: who.name, connected: true },
       inputs: [],
       heard: 0,
@@ -166,13 +296,7 @@ export class RoomInstance {
       outbox: [],
     }
     this.#entries.set(who.id, entry)
-    this.#records.set(entry.player, records)
-    this.#handle('onJoin', { player: entry.player })
-    this.#sendPlayers()
-    this.#flush()
-    this.#deliver()
-    this.#settle()
-    return entry.player
+    return entry
   }
 
   leave(playerId: string): void {
@@ -180,7 +304,7 @@ export class RoomInstance {
     if (!entry) return
     this.#entries.delete(playerId)
     entry.player.connected = false
-    this.#handle('onLeave', { player: entry.player })
+    if (!entry.watching) this.#handle('onLeave', { player: entry.player })
     this.#sendPlayers()
     if (!this.definition.tickRate) this.#flush()
     this.#deliver()
@@ -217,7 +341,7 @@ export class RoomInstance {
    */
   input(playerId: string, value: unknown, n = 0): boolean {
     const entry = this.#entries.get(playerId)
-    if (!entry || this.ended) return false
+    if (!entry || entry.watching || this.ended) return false
     const result = this.definition.input['~standard'].validate(value)
     if (result instanceof Promise)
       throw new Error('[gamerstack] an input schema cannot be asynchronous')
@@ -283,12 +407,20 @@ export class RoomInstance {
   }
 
   #settle(): void {
+    while (this.#kicked.length > 0 && !this.ended) {
+      const id = this.#kicked.shift()!
+      const entry = this.#entries.get(id)
+      if (!entry) continue
+      this.#queue(entry, JSON.stringify({ t: 'end', reason: 'kicked' }))
+      this.#deliver()
+      this.#sink.kick(id)
+    }
     if (this.#ending) this.close('ended')
   }
 
   /** Runs a handler of the game. An error in it never leaves the room. */
   #handle(
-    name: 'onJoin' | 'onLeave' | 'onInput' | 'tick',
+    name: 'onJoin' | 'onLeave' | 'onInput' | 'onWake' | 'tick',
     extra: Record<string, unknown>,
   ): boolean {
     this.#depth++
@@ -362,14 +494,14 @@ export class RoomInstance {
         player: entry.player,
       })
       if (entry.sync === 'full' || !entry.sent) {
-        entry.sent = cloneState(view, 'view')
+        const s = (entry.sent = cloneState(view as object, 'view'))
         this.#sync(
           entry,
-          JSON.stringify({ t: 'f', g, s: entry.sent } satisfies ServerMessage),
+          JSON.stringify({ t: 'f', g, s } satisfies ServerMessage),
         )
         continue
       }
-      const patch = advance(entry.sent, view, 'view')
+      const patch = advance(entry.sent, view as object, 'view')
       if (patch)
         this.#sync(
           entry,
@@ -429,7 +561,11 @@ export class RoomInstance {
       ({ id, name, connected }) => ({ id, name, connected }),
     )
     this.#broadcast(
-      JSON.stringify({ t: 'players', players } satisfies ServerMessage),
+      JSON.stringify({
+        t: 'players',
+        players,
+        spectators: this.spectators,
+      } satisfies ServerMessage),
     )
   }
 

@@ -2,8 +2,8 @@
 //
 // A tick never waits for the database. Data is read once, before the player
 // joins; writes are collected and sent together about once a second.
-import type { Game, Leaderboard, PlayerData } from './game.ts'
-import type { PlayerRecords } from './room-instance.ts'
+import type { Game, Leaderboard, Period, PlayerData } from './game.ts'
+import type { PlayerRecords, SavedRoom } from './room-instance.ts'
 
 export type ScoreRow = { playerId: string; name: string; score: number }
 
@@ -22,7 +22,22 @@ export type WriteBatch = {
   }[]
 }
 
+/** A room asleep. */
+export type RoomRow = {
+  id: string
+  type: string
+  code: string | null
+  /** When it fell asleep, by the wall clock. */
+  at: number
+  room: SavedRoom
+}
+/** `id` or `code` name one room; without them it is the last public one. */
+export type RoomKey = { type: string; id?: string; code?: string }
+
 export type Store = {
+  saveRoom(row: RoomRow): Promise<void>
+  /** Gives the room to whoever asks first and forgets it. */
+  takeRoom(key: RoomKey): Promise<RoomRow | null>
   loadData(playerId: string): Promise<Map<string, string>>
   write(batch: WriteBatch): Promise<void>
   top(
@@ -35,14 +50,39 @@ export type Store = {
   close(): Promise<void>
 }
 
+const DAY_MS = 24 * 60 * 60_000
+/** Longer than the longest period, so a board is whole while it is asked for. */
+export const KEEP_PERIODS_MS = 8 * DAY_MS
+
+/**
+ * The name scores of a period are stored under: `wins@day:2026-12-29`,
+ * `wins@week:2026-12-28` for the week that began on that Monday. No board of
+ * a game can have an `@` in its name.
+ */
+export function periodBoard(name: string, period: Period, at: number): string {
+  const days = Math.floor(at / DAY_MS)
+  // 1 January 1970 was a Thursday.
+  const first = period === 'day' ? days : days - ((days + 3) % 7)
+  return `${name}@${period}:${new Date(first * DAY_MS).toISOString().slice(0, 10)}`
+}
+
 export function mergeScore(
-  { keep, order }: Leaderboard,
+  { keep, order }: Pick<Leaderboard, 'keep' | 'order'>,
   old: number | undefined,
   value: number,
 ): number {
   if (old === undefined || keep === 'latest') return value
   if (keep === 'total') return old + value
   return order === 'desc' ? Math.max(old, value) : Math.min(old, value)
+}
+
+/** Whether the game needs a database at all. */
+export function keepsAnything(game: Game): boolean {
+  return (
+    Object.keys(game.leaderboards).length > 0 ||
+    Object.keys(game.data).length > 0 ||
+    Object.values(game.rooms).some((room) => room.sleep)
+  )
 }
 
 const FLUSH_MS = 1_000
@@ -122,19 +162,37 @@ export class Records {
       },
       score: (board, value) => {
         const name = nameOf(this.#boards, board, 'leaderboards')
-        const own = this.#pending.scores.get(name) ?? new Map()
-        this.#pending.scores.set(
+        const now = Date.now()
+        for (const key of [
           name,
-          own.set(player.id, mergeScore(board, own.get(player.id), value)),
-        )
+          ...board.periods.map((period) => periodBoard(name, period, now)),
+        ]) {
+          const own = this.#pending.scores.get(key) ?? new Map()
+          this.#pending.scores.set(
+            key,
+            own.set(player.id, mergeScore(board, own.get(player.id), value)),
+          )
+        }
         this.#touch(player)
       },
     }
   }
 
-  top(name: string, limit: number): Promise<ScoreRow[]> {
+  top(name: string, limit: number, period?: Period): Promise<ScoreRow[]> {
     const board = this.game.leaderboards[name]!
-    return this.store.top(name, board.order, limit)
+    return this.store.top(
+      period ? periodBoard(name, period, Date.now()) : name,
+      board.order,
+      limit,
+    )
+  }
+
+  saveRoom(row: RoomRow): Promise<void> {
+    return this.store.saveRoom(row)
+  }
+
+  takeRoom(key: RoomKey): Promise<RoomRow | null> {
+    return this.store.takeRoom(key)
   }
 
   ping(): Promise<void> {
@@ -200,15 +258,16 @@ export class Records {
       data: [...source.data].flatMap(([playerId, values]) =>
         [...values].map(([name, json]) => ({ name, playerId, json })),
       ),
-      scores: [...source.scores].flatMap(([board, values]) =>
-        [...values].map(([playerId, value]) => ({
+      scores: [...source.scores].flatMap(([board, values]) => {
+        const { keep, order } = this.game.leaderboards[board.split('@')[0]!]!
+        return [...values].map(([playerId, value]) => ({
           board,
           playerId,
           value,
-          keep: this.game.leaderboards[board]!.keep,
-          order: this.game.leaderboards[board]!.order,
-        })),
-      ),
+          keep,
+          order,
+        }))
+      }),
     }
   }
 }
@@ -219,6 +278,29 @@ export class MemoryStore implements Store {
   #data = new Map<string, Map<string, string>>()
   #scores = new Map<string, Map<string, number>>()
   #applied = new Set<string>()
+  #rooms = new Map<string, string>()
+
+  async saveRoom(row: RoomRow): Promise<void> {
+    this.#rooms.set(row.id, JSON.stringify(row))
+  }
+
+  async takeRoom({ type, id, code }: RoomKey): Promise<RoomRow | null> {
+    const row = [...this.#rooms.values()]
+      .map((json) => JSON.parse(json) as RoomRow)
+      .filter(
+        (one) =>
+          one.type === type &&
+          (id !== undefined
+            ? one.id === id
+            : code !== undefined
+              ? one.code === code
+              : one.code === null && !one.room.locked),
+      )
+      .sort((a, b) => b.at - a.at)[0]
+    if (!row) return null
+    this.#rooms.delete(row.id)
+    return row
+  }
 
   async loadData(playerId: string): Promise<Map<string, string>> {
     return new Map(this.#data.get(playerId))

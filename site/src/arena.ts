@@ -119,6 +119,7 @@ export class Arena {
             if (screen.player === player) screen.receive(json)
           return true
         },
+        kick() {},
         ended() {},
         error: (error) => console.error(error),
       },

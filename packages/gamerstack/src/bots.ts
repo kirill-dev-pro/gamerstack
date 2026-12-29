@@ -1,6 +1,6 @@
 import type { Match } from './client.ts'
 // Fills a server with players that send inputs and says how it coped.
-import type { Game, RoomInput, RoomState } from './game.ts'
+import type { Game, RoomInput, RoomView } from './game.ts'
 import type { GameStatus } from './server.ts'
 
 import { connect } from './client.ts'
@@ -11,7 +11,7 @@ import { Histogram, histogramSince, percentile } from './stats.ts'
 export type Bots<G extends Game> = {
   [K in keyof G['rooms']]?: (bot: {
     me: string
-    state: RoomState<G['rooms'][K]>
+    state: RoomView<G['rooms'][K]>
     random: () => number
   }) => RoomInput<G['rooms'][K]>
 }

@@ -8,8 +8,8 @@ import type {
   RefusalCode,
   ServerMessage,
 } from './protocol.ts'
-import type { Records } from './records.ts'
-import type { PlayerRecords } from './room-instance.ts'
+import type { Records, RoomKey } from './records.ts'
+import type { PlayerRecords, SavedRoom } from './room-instance.ts'
 
 import { cleanName, issueToken, newPlayerId, readToken } from './identity.ts'
 import { CLOSE, PROTOCOL_VERSION } from './protocol.ts'
@@ -43,6 +43,18 @@ export const DEFAULT_LIMITS: HostLimits = {
   inputRate: 60,
 }
 
+/** For writing the rooms down when the server stops; Docker waits 10 s. */
+const SHUTDOWN_MS = 4_000
+
+export type RoomListing = {
+  id: string
+  players: number
+  maxPlayers: number
+  spectators: number
+  /** Whether somebody can join it now. */
+  open: boolean
+}
+
 type Seat = {
   connection: Connection | null
   /** Gives the place away when the player does not return. */
@@ -55,6 +67,8 @@ type OpenRoom = {
   seats: Map<string, Seat>
   stopTicking: () => void
   cancelEmpty: (() => void) | null
+  /** While it is being written down. */
+  saving: Promise<void> | null
 }
 
 /** Codes are read aloud and typed: no letters that look or sound alike. */
@@ -82,6 +96,8 @@ export class GameHost {
   readonly stats = new GameStats()
   /** What is running now; the watchdog names it when a tick never ends. */
   onEnter: (roomType: string) => void = () => {}
+  /** One room is woken at a time: two friends must find the same one. */
+  #waking: Promise<unknown> = Promise.resolve()
   /** Called when the last room closes while draining. */
   onDrained: () => void = () => {}
   #rooms = new Map<string, OpenRoom>()
@@ -98,6 +114,8 @@ export class GameHost {
       records?: Records | null
       limits?: Partial<HostLimits>
       clock?: Clock
+      /** The wall clock: how long a room slept. */
+      today?: () => number
       onError?: (error: unknown, where: string) => void
     },
   ) {
@@ -135,17 +153,37 @@ export class GameHost {
     return census
   }
 
+  /** The public rooms of a kind. */
+  list(type: string): RoomListing[] {
+    return [...this.#rooms.values()]
+      .filter(
+        ({ instance }) =>
+          instance.type === type && instance.code === null && !instance.ended,
+      )
+      .map((room) => ({
+        id: room.instance.id,
+        players: room.instance.size,
+        maxPlayers: room.instance.definition.maxPlayers,
+        spectators: room.instance.spectators,
+        open: hasPlace(room) && !this.#draining,
+      }))
+  }
+
   /** One connection. Every message it receives goes to `message`. */
   connect(connection: Connection): Session {
     return new Session(this, connection)
   }
 
-  /** Takes no new players; matches already running go on. */
+  /**
+   * Takes no new players; matches already running go on. Rooms that sleep are
+   * given to the next version at once: they outlive any wait.
+   */
   drain(ms: number): void {
     if (this.#draining) return
     this.#draining = true
     for (const room of this.#rooms.values()) {
-      if (room.instance.size === 0) room.instance.close('shutdown')
+      if (this.#sleeps(room)) void this.#handOver(room)
+      else if (room.instance.size === 0) room.instance.close('shutdown')
       else room.instance.broadcast({ t: 'draining', ms })
     }
     if (this.#rooms.size === 0) this.onDrained()
@@ -154,6 +192,37 @@ export class GameHost {
   closeAll(reason: EndReason = 'shutdown'): void {
     for (const room of this.#rooms.values()) room.instance.close(reason)
     this.#scheduler.stop()
+  }
+
+  /** The server stops now. Rooms that sleep are saved first. */
+  async shutdown(ms = SHUTDOWN_MS): Promise<void> {
+    this.#draining = true
+    const saving = [...this.#rooms.values()]
+      .filter((room) => this.#sleeps(room))
+      .map((room) => this.#handOver(room))
+    await Promise.race([Promise.all(saving), Bun.sleep(ms)])
+    this.closeAll('shutdown')
+  }
+
+  /**
+   * Saves a room with players in it. They are cut off without an end, and only
+   * once it is saved: their pages look for it in the next process at once.
+   */
+  async #handOver(room: OpenRoom): Promise<void> {
+    const { instance, seats } = room
+    room.stopTicking()
+    room.cancelEmpty?.()
+    room.cancelEmpty = null
+    const connections = [...seats.values()].map((seat) => {
+      seat.cancelLeave?.()
+      seat.cancelSlow?.()
+      return seat.connection
+    })
+    seats.clear()
+    for (const { id } of instance.players) instance.leave(id)
+    if (!instance.ended) await this.#sleep(room)
+    for (const connection of connections)
+      connection?.close(CLOSE.restart, 'restart')
   }
 
   reportError(error: unknown, where: string): void {
@@ -172,8 +241,13 @@ export class GameHost {
       if (hello.v !== PROTOCOL_VERSION)
         throw new Refused('bad_request', 'This page is out of date: reload it.')
       const id = readToken(this.options.secret, hello.token) ?? newPlayerId()
-      if (typeof hello.resume === 'string')
-        return this.#resume(hello.resume, id, connection)
+      if (hello.watch === true) return this.#watch(hello, id, connection)
+      if (typeof hello.resume === 'string') {
+        const kept = this.#resume(hello.resume, id, connection)
+        if (kept) return kept
+        // It fell asleep meanwhile, or the server started again.
+        hello = { ...hello, id: hello.resume }
+      }
       const room = await this.#join(hello, id, connection, stillOpen)
       return room && { room, playerId: id }
     } catch (error) {
@@ -192,11 +266,46 @@ export class GameHost {
 
   #resume(roomId: string, playerId: string, connection: Connection) {
     const room = this.#rooms.get(roomId)
-    if (!room?.instance.has(playerId))
+    if (room?.instance.isBanned(playerId)) refuseKicked()
+    if (!room?.instance.has(playerId)) {
+      if (room && this.#sleeps(room)) return null
+      const { rooms } = this.options.game
+      if (!room && Object.values(rooms).some(({ sleep }) => sleep)) return null
       throw new Refused('gone', 'This match is over.')
+    }
     this.stats.reconnects++
     this.#sit(room, playerId, connection)
     return { room, playerId }
+  }
+
+  /** A place to look from. It is nobody's: a second page may play. */
+  #watch(hello: Hello, playerId: string, connection: Connection) {
+    this.#refuseWhenDraining()
+    const wanted = hello.resume ?? hello.id
+    const code = codeOf(hello)
+    const room = [...this.#rooms.values()].find(
+      ({ instance }) =>
+        instance.type === hello.room &&
+        !instance.ended &&
+        (wanted !== undefined
+          ? instance.id === wanted
+          : code !== null
+            ? instance.code === code
+            : instance.code === null && instance.size > 0),
+    )
+    if (!room) throw new Refused('no_room', 'There is no such room to watch.')
+    const { instance } = room
+    if (instance.isBanned(playerId)) refuseKicked()
+    const places = instance.definition.maxSpectators ?? 0
+    if (places === 0)
+      throw new Refused('no_room', 'This room cannot be watched.')
+    if (instance.spectators >= places)
+      throw new Refused('full', 'No more people can watch this room.')
+    const id = `w_${newPlayerId().slice(2)}`
+    room.seats.set(id, { connection, cancelLeave: null, cancelSlow: null })
+    this.#welcome(room, id, connection, playerId)
+    instance.watch(id)
+    return { room, playerId: id }
   }
 
   async #join(
@@ -224,6 +333,17 @@ export class GameHost {
       if (!stillOpen()) return null
       this.#refuseWhenDraining()
     }
+    const opensNew = hello.private && hello.id === undefined
+    if (this.options.game.rooms[type]!.sleep && !opensNew) {
+      try {
+        await this.#wake(type, hello, id)
+      } catch (error) {
+        this.reportError(error, 'rooms.wake')
+        throw new Refused('storage', 'The room cannot be read. Try again.')
+      }
+      if (!stillOpen()) return null
+      this.#refuseWhenDraining()
+    }
     const room = this.#find(type, hello, id)
     const { instance } = room
     room.cancelEmpty?.()
@@ -245,46 +365,151 @@ export class GameHost {
       throw new Refused('draining', 'A new version is starting. Try again.')
   }
 
-  #find(type: string, hello: Hello, playerId: string): OpenRoom {
+  /** The open room somebody asks for; null when there is none. */
+  #present(type: string, hello: Hello, playerId: string): OpenRoom | null {
     const rooms = [...this.#rooms.values()].filter(
-      ({ instance }) => instance.type === type,
+      ({ instance }) => instance.type === type && !instance.ended,
     )
-    if (typeof hello.code === 'string') {
-      const code = hello.code.trim().toUpperCase()
-      const room = rooms.find(({ instance }) => instance.code === code)
-      if (!room)
-        throw new Refused('no_room', 'There is no room with this code.')
-      if (!room.instance.has(playerId) && !hasPlace(room))
-        throw new Refused('full', 'This room is full.')
-      return room
-    }
-    if (!hello.private) {
-      const open = rooms.filter(({ instance }) => instance.code === null)
-      const room =
-        open.find(({ instance }) => instance.has(playerId)) ??
-        open.find(hasPlace)
-      if (room) return room
-    }
-    return this.#open(type, Boolean(hello.private))
+    const code = codeOf(hello)
+    if (hello.id !== undefined || code !== null)
+      return (
+        rooms.find(({ instance }) =>
+          hello.id === undefined
+            ? instance.code === code
+            : instance.id === hello.id,
+        ) ?? null
+      )
+    const open = rooms.filter(
+      ({ instance }) => instance.code === null && !instance.isBanned(playerId),
+    )
+    return (
+      open.find(({ instance }) => instance.has(playerId)) ??
+      open.find((room) => hasPlace(room)) ??
+      null
+    )
   }
 
-  #open(type: string, isPrivate: boolean): OpenRoom {
+  #find(type: string, hello: Hello, playerId: string): OpenRoom {
+    if (hello.private && hello.id === undefined) return this.#open(type, true)
+    const room = this.#present(type, hello, playerId)
+    if (hello.id === undefined && codeOf(hello) === null)
+      return room ?? this.#open(type, false)
+    if (!room && hello.resume !== undefined)
+      throw new Refused('gone', 'This match is over.')
+    if (!room)
+      throw new Refused('no_room', 'There is no such room, or it is over.')
+    const { instance } = room
+    if (instance.isBanned(playerId)) refuseKicked()
+    const returns = instance.has(playerId)
+    if (!returns && !hasPlace(room, instance.knows(playerId)))
+      throw new Refused('full', 'This room is full.')
+    return room
+  }
+
+  /** Brings the room somebody asks for back from the database. */
+  #wake(type: string, hello: Hello, playerId: string): Promise<void> {
+    const wake = async () => {
+      const { records } = this.options
+      if (!records || this.#present(type, hello, playerId)) return
+      const code = codeOf(hello)
+      const key: RoomKey = {
+        type,
+        ...(hello.id !== undefined
+          ? { id: String(hello.id) }
+          : code !== null
+            ? { code }
+            : {}),
+      }
+      const row = await records.takeRoom(key)
+      if (!row) return
+      const room = this.#open(type, false, row)
+      const today = this.options.today ?? Date.now
+      room.instance.wake(Math.max(0, today() - row.at))
+      // Until somebody sits down in it.
+      if (!room.instance.ended) this.#emptied(room)
+    }
+    const woken = this.#waking.then(wake)
+    this.#waking = woken.catch(() => {})
+    return woken
+  }
+
+  #sleeps(room: OpenRoom): boolean {
+    return Boolean(room.instance.definition.sleep && this.options.records)
+  }
+
+  /** Nobody is left: the room goes in a while. */
+  #emptied(room: OpenRoom): void {
+    room.cancelEmpty = this.#clock.after(this.#limits.emptyMs, () => {
+      room.cancelEmpty = null
+      if (this.#sleeps(room)) void this.#sleep(room)
+      else room.instance.close('ended')
+    })
+  }
+
+  /** Nobody is left, and this version of the game is on its way out. */
+  #abandon(room: OpenRoom): void {
+    if (this.#sleeps(room)) void this.#sleep(room)
+    else room.instance.close('shutdown')
+  }
+
+  /** Written once at a time: a second copy could wake up as a second room. */
+  #sleep(room: OpenRoom): Promise<void> {
+    return (room.saving ??= this.#save(room).finally(() => {
+      room.saving = null
+    }))
+  }
+
+  async #save(room: OpenRoom): Promise<void> {
+    const { instance } = room
+    const { id, type, code } = instance
+    const records = this.options.records!
+    const today = this.options.today ?? Date.now
+    let saved: SavedRoom
+    try {
+      saved = instance.snapshot()
+    } catch (error) {
+      // It would fail every time.
+      this.reportError(error, `${type}.sleep`)
+      return instance.close('error')
+    }
+    try {
+      await records.saveRoom({ id, type, code, at: today(), room: saved })
+      if (instance.size === 0 && !instance.ended) {
+        instance.retire()
+        this.#close(id, 'ended')
+      }
+      // Somebody came, or the game ended it, while it was being written.
+      else await records.takeRoom({ type, id })
+    } catch (error) {
+      this.reportError(error, 'rooms.sleep')
+      if (instance.size === 0 && !instance.ended) this.#emptied(room)
+    }
+  }
+
+  #open(
+    type: string,
+    isPrivate: boolean,
+    row?: { id: string; code: string | null; room: SavedRoom },
+  ): OpenRoom {
     if (this.#rooms.size >= this.#limits.maxRooms)
       throw new Refused('full', 'All rooms are taken. Try again later.')
-    const id = `r_${crypto.randomUUID().replaceAll('-', '').slice(0, 20)}`
+    const id =
+      row?.id ?? `r_${crypto.randomUUID().replaceAll('-', '').slice(0, 20)}`
     const opened = this.#clock.now()
     const seats = new Map<string, Seat>()
     const definition = this.options.game.rooms[type]!
     const instance = new RoomInstance({
       id,
       type,
-      code: isPrivate ? this.#newCode() : null,
+      code: row ? row.code : isPrivate ? this.#newCode() : null,
+      ...(row ? { saved: row.room } : {}),
       definition,
       seed: crypto.getRandomValues(new Uint32Array(1))[0]!,
       elapsed: () => this.#clock.now() - opened,
       sink: {
         send: (playerId, json) => this.#send(id, playerId, json),
         ended: (reason) => this.#close(id, reason),
+        kick: (playerId) => this.#kick(id, playerId),
         error: (error, where) => this.reportError(error, where),
       },
     })
@@ -296,7 +521,13 @@ export class GameHost {
           this.stats.tickDuration.record(this.#clock.now() - started)
         })
       : () => {}
-    const room: OpenRoom = { instance, seats, stopTicking, cancelEmpty: null }
+    const room: OpenRoom = {
+      instance,
+      seats,
+      stopTicking,
+      cancelEmpty: null,
+      saving: null,
+    }
     this.#rooms.set(id, room)
     return room
   }
@@ -311,16 +542,23 @@ export class GameHost {
     }
   }
 
-  #welcome(room: OpenRoom, playerId: string, connection: Connection): void {
+  #welcome(
+    room: OpenRoom,
+    playerId: string,
+    connection: Connection,
+    tokenOf = playerId,
+  ): void {
     const { instance } = room
+    const { tickRate = null } = instance.definition
     const json = JSON.stringify({
       t: 'welcome',
-      token: issueToken(this.options.secret, playerId),
+      token: issueToken(this.options.secret, tokenOf),
       me: playerId,
       release: this.options.release,
       room: { id: instance.id, type: instance.type, code: instance.code },
       interpolate: instance.definition.interpolate ?? {},
-      tickRate: instance.definition.tickRate ?? null,
+      tickRate,
+      stateMs: instance.stateMs,
     } satisfies ServerMessage)
     this.stats.bytesOut += json.length
     connection.send(json)
@@ -375,6 +613,8 @@ export class GameHost {
   lost(room: OpenRoom, playerId: string, connection: Connection): void {
     const seat = room.seats.get(playerId)
     if (seat?.connection !== connection || room.instance.ended) return
+    if (!room.instance.players.some(({ id }) => id === playerId))
+      return this.leave(room, playerId)
     seat.connection = null
     seat.cancelSlow?.()
     seat.cancelSlow = null
@@ -394,10 +634,17 @@ export class GameHost {
     this.onEnter(room.instance.type)
     room.instance.leave(playerId)
     if (room.instance.ended || room.instance.size > 0) return
-    if (this.#draining) return room.instance.close('shutdown')
-    room.cancelEmpty = this.#clock.after(this.#limits.emptyMs, () =>
-      room.instance.close('ended'),
-    )
+    // It is empty already when a spectator leaves.
+    if (room.cancelEmpty) return
+    if (this.#draining) this.#abandon(room)
+    else this.#emptied(room)
+  }
+
+  #kick(roomId: string, playerId: string): void {
+    const room = this.#rooms.get(roomId)
+    const connection = room?.seats.get(playerId)?.connection
+    if (room) this.leave(room, playerId)
+    connection?.close(CLOSE.ended, 'kicked')
   }
 
   /** @internal */
@@ -432,9 +679,18 @@ export class GameHost {
   }
 }
 
-function hasPlace({ instance }: OpenRoom): boolean {
+function codeOf(hello: Hello): string | null {
+  return typeof hello.code === 'string' ? hello.code.trim().toUpperCase() : null
+}
+
+function refuseKicked(): never {
+  throw new Refused('kicked', 'You were put out of this room.')
+}
+
+/** `known`: somebody who was in it before may enter a locked room. */
+function hasPlace({ instance }: OpenRoom, known = false): boolean {
   return (
-    !instance.locked &&
+    (known || !instance.locked) &&
     !instance.ended &&
     instance.size < instance.definition.maxPlayers
   )

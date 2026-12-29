@@ -16,13 +16,19 @@ export type Leaderboard = {
   readonly keep: 'best' | 'total' | 'latest'
   /** `desc`: more is better. `asc`: less is better, such as a lap time. */
   readonly order: 'desc' | 'asc'
+  /** Boards that start over, kept beside the one of all time. */
+  readonly periods: readonly Period[]
 }
+
+/** A day, or a week from Monday; both begin at midnight UTC. */
+export type Period = 'day' | 'week'
 
 /** Declares a leaderboard. Register it in `gamerstack({ leaderboards })`. */
 export function leaderboard(options: Partial<Leaderboard> = {}): Leaderboard {
   return Object.freeze({
     keep: options.keep ?? 'best',
     order: options.order ?? 'desc',
+    periods: Object.freeze([...(options.periods ?? [])]),
   })
 }
 
@@ -62,6 +68,8 @@ export type Room = {
   unlock(): void
   /** Ends the match for everyone. */
   end(): void
+  /** Puts a player out of the room for good. `onLeave` runs after the handler. */
+  kick(player: Player): void
   /** Counts a result on a leaderboard. Never waits for the database. */
   score(board: Leaderboard, player: Player, value: number): void
   /** The player's saved data, already loaded when they joined. */
@@ -76,9 +84,12 @@ export type RoomDefinition<
   S extends object = object,
   I extends StandardSchemaV1 = StandardSchemaV1,
   H = undefined,
+  V extends object = S,
 > = {
   /** Places in one room. */
   maxPlayers: number
+  /** Places for people who only watch. Default 0. */
+  maxSpectators?: number
   /** Ticks a second. Leave out for a turn-based game. */
   tickRate?: number
   /** State messages a second; at most `tickRate`. Default 20. */
@@ -99,23 +110,44 @@ export type RoomDefinition<
       input: StandardSchemaV1.InferOutput<I>
     },
   ): void
+  /**
+   * Keeps the room when nobody is in it: `state` and `hidden` are saved, the
+   * room stops costing anything, and the next player finds it as it was. Both
+   * must be plain data. Without it an empty room is gone after 30 seconds.
+   */
+  sleep?: boolean
+  /**
+   * The room goes on after `away` ms with nobody in it: work out here what
+   * would have happened meanwhile. Nobody has joined yet.
+   */
+  onWake?(context: Context<S, H> & { away: number }): void
   /** One step of the game. `dt` is always 1 / tickRate seconds. */
   tick?(context: Context<S, H> & { dt: number }): void
   /**
-   * What one player may see, when players must see different things. Compared
-   * and written for each player, so prefer `hidden` for what nobody may see.
+   * What one player sees, when players see different things: their own cards,
+   * or what is `nearby`. Compared and written for each player, so prefer
+   * `hidden` for what nobody may see. A spectator is a `player` too, one that
+   * never joined.
    */
-  view?(context: Context<S, H> & { player: Player }): object
+  view?(context: Context<S, H> & { player: Player }): V
 }
 
 export function room<
   S extends object,
   I extends StandardSchemaV1,
   H = undefined,
->(definition: RoomDefinition<S, I, H>): RoomDefinition<S, I, H> {
-  const { maxPlayers, tickRate, sendRate, tick } = definition
+  V extends object = S,
+>(definition: RoomDefinition<S, I, H, V>): RoomDefinition<S, I, H, V> {
+  const { maxPlayers, maxSpectators, tickRate, sendRate, tick } = definition
   if (!Number.isInteger(maxPlayers) || maxPlayers < 1)
     throw new Error('[gamerstack] maxPlayers must be a whole number from 1')
+  if (
+    maxSpectators !== undefined &&
+    !(Number.isInteger(maxSpectators) && maxSpectators >= 0)
+  )
+    throw new Error('[gamerstack] maxSpectators must be a whole number from 0')
+  if (definition.onWake && !definition.sleep)
+    throw new Error('[gamerstack] onWake() needs `sleep: true`')
   if (tickRate !== undefined && !(tickRate >= 1 && tickRate <= 120))
     throw new Error('[gamerstack] tickRate must be between 1 and 120')
   if (sendRate !== undefined && !(sendRate >= 1))
@@ -127,7 +159,7 @@ export function room<
 
 // `any` on purpose: a record of rooms with different states has no other type.
 // oxlint-disable-next-line typescript/no-explicit-any
-export type AnyRoom = RoomDefinition<any, any, any>
+export type AnyRoom = RoomDefinition<any, any, any, any>
 
 export type Game<
   R extends Record<string, AnyRoom> = Record<string, AnyRoom>,
@@ -171,8 +203,11 @@ export function gamerstack<
 }
 
 export type RoomState<D> =
-  D extends RoomDefinition<infer S, infer _I, infer _H> ? S : never
+  D extends RoomDefinition<infer S, infer _I, infer _H, infer _V> ? S : never
+/** What a page gets of the room: what `view` returns, or the whole state. */
+export type RoomView<D> =
+  D extends RoomDefinition<infer _S, infer _I, infer _H, infer V> ? V : never
 export type RoomInput<D> =
-  D extends RoomDefinition<infer _S, infer I, infer _H>
+  D extends RoomDefinition<infer _S, infer I, infer _H, infer _V>
     ? StandardSchemaV1.InferInput<I>
     : never

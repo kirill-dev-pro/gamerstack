@@ -23,7 +23,9 @@ and its milestones are in the Bunderhost repository,
   copy of the schema (`src/blueprint/game.ts` there).
 - `telemetry.ts` — reports to Bunderhost. Metric names are a closed list there: a
   new one has to be deployed there first.
-- `records.ts`, `libsql-store.ts` — saves and leaderboards.
+- `records.ts`, `libsql-store.ts` — saves, leaderboards and rooms that sleep. A
+  row in `gamer_rooms` is a room nobody holds: whoever wakes it deletes the row,
+  so two versions of a game never run the same room.
 - `create.ts` — `gamerstack new` and `gamerstack skills`.
 
 `packages/gamerstack/skills/gamerstack` is what agents of game authors read, and

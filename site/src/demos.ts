@@ -72,6 +72,7 @@ class Demo<S extends object> {
       elapsed: () => performance.now(),
       sink: {
         send: () => true,
+        kick() {},
         ended() {},
         error: (error) => console.error(error),
       },

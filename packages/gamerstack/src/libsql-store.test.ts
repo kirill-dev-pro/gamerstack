@@ -60,8 +60,20 @@ async function remoteDatabase(matching: RegExp, failures: Failure[]) {
     }
     const text = (value: string) => ({ type: 'text', value })
     const result = {
-      cols: [{ name: 'player_id' }, { name: 'value' }, { name: 'name' }],
-      rows: [[text('p_anna'), { type: 'float', value: 7 }, text('Anna')]],
+      cols: ['player_id', 'value', 'name', 'id', 'code', 'at', 'room'].map(
+        (name) => ({ name }),
+      ),
+      rows: [
+        [
+          text('p_anna'),
+          { type: 'float', value: 7 },
+          text('Anna'),
+          text('r_1'),
+          text('CODE'),
+          { type: 'integer', value: '5' },
+          text('{"state":{"n":1}}'),
+        ],
+      ],
       affected_row_count: 0,
       last_insert_rowid: null,
     }
@@ -142,6 +154,26 @@ test('a write is never sent twice by the store', async () => {
   // The answer was lost, but the batch is found among the applied ones.
   await store.write({ id: 'b1', at: 1, players: [], data: [], scores: [] })
   expect(seen).toHaveLength(1)
+  await store.close()
+})
+
+test('a room is not lost with the answer that gives it away', async () => {
+  const { url, seen } = await remoteDatabase(
+    /DELETE FROM gamer_rooms WHERE id/,
+    ['reset'],
+  )
+  const store = await LibsqlStore.connect({ url })
+  const room = await store.takeRoom({ type: 'table', code: 'CODE' })
+  expect(room).toEqual({
+    id: 'r_1',
+    type: 'table',
+    code: 'CODE',
+    at: 5,
+    room: { state: { n: 1 } } as never,
+  })
+  expect(seen).toHaveLength(2)
+  // This database deletes nothing: somebody else was faster.
+  expect(await store.takeRoom({ type: 'table', code: 'CODE' })).toBeNull()
   await store.close()
 })
 

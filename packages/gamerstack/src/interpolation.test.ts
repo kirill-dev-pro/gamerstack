@@ -102,3 +102,45 @@ test('uneven arrival does not make motion uneven', () => {
   expect(Math.min(...steps)).toBeGreaterThan(1)
   expect(Math.max(...steps)).toBeLessThan(3)
 })
+
+/** Draws 60 frames a second of something moving at 1 a ms, over a network. */
+function drive(late: (i: number) => number, delayMs?: number) {
+  const interpolator = new Interpolator<{ x: number }>(
+    { x: 'linear' },
+    delayMs,
+    50,
+  )
+  const arrivals = Array.from({ length: 600 }, (_, i) => ({
+    at: i * 50,
+    now: i * 50 + 30 + late(i),
+  }))
+  let last = -Infinity
+  let frozen = 0
+  let frames = 0
+  for (let now = 100; now < 30_000; now += 16) {
+    while (arrivals[0] && arrivals[0].now <= now) {
+      const { at, now: came } = arrivals.shift()!
+      interpolator.push({ x: at }, at, came)
+    }
+    const { x } = interpolator.sample(now)!
+    expect(x).toBeGreaterThanOrEqual(last)
+    // The first seconds are for getting to know the network.
+    if (now > 10_000) {
+      frames++
+      if (x === last) frozen++
+    }
+    last = x
+  }
+  return { delay: interpolator.delay, frozen: frozen / frames }
+}
+
+test('the delay is as short as the network allows', () => {
+  expect(drive(() => 0).delay).toBeLessThan(65)
+  // Every state up to 90 ms late, in no order that repeats soon.
+  const uneven = (i: number) => (i * 37) % 91
+  const adapted = drive(uneven)
+  expect(adapted.delay).toBeGreaterThan(110)
+  expect(adapted.frozen).toBeLessThan(0.05)
+  expect(drive(uneven, 60).frozen).toBeGreaterThan(adapted.frozen * 2)
+  expect(drive(uneven, 60).delay).toBe(60)
+})

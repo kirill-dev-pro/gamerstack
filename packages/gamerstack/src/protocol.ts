@@ -4,7 +4,7 @@
 import type { Interpolate } from './interpolation.ts'
 import type { Patch } from './patch.ts'
 
-export const PROTOCOL_VERSION = 2
+export const PROTOCOL_VERSION = 3
 
 export type Hello = {
   t: 'hello'
@@ -17,6 +17,10 @@ export type Hello = {
   code?: string
   /** Open a private room. */
   private?: boolean
+  /** Enter this public room, one from the list of rooms. */
+  id?: string
+  /** Only watch: no place in the room, no inputs. */
+  watch?: boolean
   /** Return to this room after a lost connection. */
   resume?: string
 }
@@ -40,6 +44,8 @@ export type RefusalCode =
   | 'full'
   /** This version is being replaced; try again to reach the new one. */
   | 'draining'
+  /** The game put this player out of the room. */
+  | 'kicked'
   /** The player's saved data could not be read. */
   | 'storage'
 
@@ -48,6 +54,8 @@ export type EndReason =
   | 'ended'
   /** The room kept failing and was closed. */
   | 'error'
+  /** The game called `room.kick()` for this player. */
+  | 'kicked'
   /** The same player joined this room somewhere else. */
   | 'replaced'
   /** The server stopped. */
@@ -67,6 +75,8 @@ export type ServerMessage =
       interpolate: Interpolate
       /** Null in a turn-based room. */
       tickRate: number | null
+      /** The longest time between two states of a room in motion, ms. */
+      stateMs: number | null
     }
   | { t: 'refused'; code: RefusalCode; message: string }
   /** The whole state at game time `g`, ms. */
@@ -75,7 +85,7 @@ export type ServerMessage =
   | { t: 'd'; g: number; p: Patch }
   /** The state at game time `g` has this player's inputs up to `n` in it. */
   | { t: 'a'; g: number; n: number }
-  | { t: 'players'; players: PlayerInfo[] }
+  | { t: 'players'; players: PlayerInfo[]; spectators: number }
   | { t: 'e'; n: string; d?: unknown }
   | { t: 'p'; c: number }
   /** A new version is live; this match may be played to its end. */
@@ -91,4 +101,6 @@ export const CLOSE = {
   replaced: 4002,
   tooSlow: 4003,
   badMessage: 4004,
+  /** The server starts again; the room is saved. */
+  restart: 4005,
 } as const

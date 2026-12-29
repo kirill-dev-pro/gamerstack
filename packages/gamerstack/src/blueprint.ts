@@ -3,6 +3,8 @@
 // from the declaration, so it is never written by hand.
 import type { Game } from './game.ts'
 
+import { keepsAnything } from './records.ts'
+
 export const BLUEPRINT_FILE = 'gamerstack.blueprint.yaml'
 
 export type GameBlueprint = {
@@ -39,7 +41,7 @@ export function gameBlueprint(game: Game, version: string): GameBlueprint {
       data,
     },
     resources: {
-      database: { required: leaderboards.length + data.length > 0 },
+      database: { required: keepsAnything(game) },
     },
   }
 }

@@ -123,7 +123,7 @@ function fill(list: HTMLElement, rows: [string, number, string?][]) {
 
 async function showRecords() {
   const rows = await connect<typeof game>()
-    .leaderboard('mostCoins', { limit: 5 })
+    .leaderboard('mostCoins', { limit: 5, period: 'day' })
     .catch(() => [])
   byId('best').hidden = rows.length === 0
   fill(

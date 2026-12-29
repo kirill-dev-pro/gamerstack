@@ -1,5 +1,31 @@
 # Changelog
 
+## [Unreleased]
+
+- `sleep: true` on a room: when nobody is in it, `state` and `hidden` are saved
+  and the room stops. The next player wakes it, and
+  `onWake({ state, hidden, room, away })` works out what happened meanwhile. When
+  the server stops or is replaced by a new version, such rooms are saved with
+  players in them, and the page returns to them by itself. A game with such a room needs a database; the
+  package creates the table `gamer_rooms`.
+- States travel compressed. In a game of snakes a player gets 3 KB a second
+  instead of 11. It takes about 80 KB of memory for each player, and a send
+  about twice the processor time.
+- `nearby(things, at, reach)` for `view`: in a world larger than a screen each
+  player gets what is around them.
+- `match.state` has the type that `view` returns, and so does `viewOf` in tests.
+  A cast to a type of your own can go.
+- `sample()` measures how late states come and draws as little in the past as
+  that allows: about 60 ms on a good connection with 20 states a second evenly
+  spaced, up to 300 on a bad one. It was always 100; `connect({ delayMs })` still
+  fixes it.
+- `client.rooms('arena')` lists public rooms, `join('arena', { id })` enters one,
+  `room.kick(player)` puts somebody out, and `maxSpectators` lets people watch
+  with `join('arena', { watch: true })`.
+- `leaderboard({ periods: ['day', 'week'] })` and
+  `client.leaderboard('wins', { period: 'week' })`.
+- The protocol is now version 3: a page from before this version says to reload.
+
 ## [0.3.0] - 2026-12-29
 
 - `join('arena', { predict: { own: 'players.*', step } })`: the own player moves

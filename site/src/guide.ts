@@ -33,6 +33,7 @@ const room = new RoomInstance({
           smooth.push(structuredClone(state()), message.g, performance.now())
       return true
     },
+    kick() {},
     ended() {},
     error: (error) => console.error(error),
   },

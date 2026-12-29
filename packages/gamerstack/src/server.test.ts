@@ -9,7 +9,7 @@ import type { GameServer, ServeOptions } from './server.ts'
 import { runBots } from './bots.ts'
 import { connect } from './client.ts'
 import { gamerstack, leaderboard, playerData, room } from './index.ts'
-import { MemoryStore } from './records.ts'
+import { MemoryStore, periodBoard } from './records.ts'
 import { serveGame } from './server.ts'
 
 const clicks = leaderboard({ keep: 'total' })
@@ -399,3 +399,100 @@ test('a tick that never ends takes the process down with a reason', async () => 
   )
   expect(child.signalCode).toBe('SIGKILL')
 }, 20_000)
+
+test('states travel compressed', async () => {
+  const { port } = await serve()
+  const sent = async (extensions: string) => {
+    let bytes = 0
+    const socket = await Bun.connect({
+      hostname: '127.0.0.1',
+      port,
+      socket: { data: (_, data) => void (bytes += data.length) },
+    })
+    const hello = JSON.stringify({ t: 'hello', v: 3, room: 'field' })
+    socket.write(
+      `GET /_gamer/ws HTTP/1.1\r\nHost: x\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n${extensions}\r\n`,
+    )
+    await until(() => bytes, 'the upgrade')
+    bytes = 0
+    // A masked text frame; a mask of zeros leaves the text as it is.
+    socket.write(
+      Buffer.concat([
+        Buffer.from([0x81, 0x80 | hello.length, 0, 0, 0, 0]),
+        Buffer.from(hello),
+      ]),
+    )
+    await until(() => bytes > 200, 'the state')
+    await Bun.sleep(100)
+    socket.end()
+    return bytes
+  }
+  const plain = await sent('')
+  const packed = await sent('Sec-WebSocket-Extensions: permessage-deflate\r\n')
+  expect(packed).toBeLessThan(plain * 0.85)
+})
+
+test('a leaderboard of the day and of the week', async () => {
+  const board = leaderboard({ keep: 'total', periods: ['day', 'week'] })
+  const store = new MemoryStore()
+  const scoring = gamerstack({
+    rooms: {
+      field: room({
+        maxPlayers: 4,
+        input: v.object({}),
+        state: () => ({}),
+        onInput: ({ player, room }) => room.score(board, player, 2),
+      }),
+    },
+    leaderboards: { board },
+  })
+  // Of a day long gone; it counts for all time only.
+  await store.write({
+    id: 'old',
+    at: 0,
+    players: [{ id: 'p_old', name: 'Old' }],
+    data: [],
+    scores: ['board', periodBoard('board', 'day', 0)].map((name) => ({
+      board: name,
+      playerId: 'p_old',
+      value: 9,
+      keep: 'total',
+      order: 'desc',
+    })),
+  })
+  const server = await serveGame(scoring, {
+    port: 0,
+    secret: 'test',
+    database: store,
+  })
+  servers.push(server)
+  const client = connect<typeof scoring>({ url: server.url.href, name: 'Anna' })
+  ;(await client.join('field')).send({})
+  const names = async (period?: 'day' | 'week') =>
+    (await client.leaderboard('board', period ? { period } : {})).map(
+      ({ name, score }) => [name, score],
+    )
+  await until(async () => (await names()).length === 2, 'the score')
+  expect(await names()).toEqual([
+    ['Old', 9],
+    ['Anna', 2],
+  ])
+  await Bun.sleep(0)
+  await until(async () => (await names('day')).length, 'the day')
+  expect(await names('day')).toEqual([['Anna', 2]])
+  expect(await names('week')).toEqual([['Anna', 2]])
+  const wrong = await fetch(
+    new URL('/_gamer/leaderboards/board?period=year', server.url),
+  )
+  expect(wrong.status).toBe(404)
+})
+
+test('a week begins on Monday', () => {
+  const week = (day: string) => periodBoard('b', 'week', Date.parse(day))
+  expect(week('2026-12-27T23:59:59Z')).toBe('b@week:2026-12-21')
+  expect(week('2026-12-28T00:00:00Z')).toBe('b@week:2026-12-28')
+  expect(week('2027-01-03T12:00:00Z')).toBe('b@week:2026-12-28')
+  expect(periodBoard('b', 'day', Date.parse('2026-12-29T22:00:00Z'))).toBe(
+    'b@day:2026-12-29',
+  )
+})

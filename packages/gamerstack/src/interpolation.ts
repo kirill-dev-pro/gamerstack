@@ -70,17 +70,40 @@ function blend(
 
 /** How many recent states set the estimate of the server's clock. */
 const CLOCK_SAMPLES = 40
+/** The delay until enough states have come to measure one. */
+const FIRST_DELAY_MS = 100
+/** How many recent states say how uneven the network is: 5 s at 20 a second. */
+const LATE_SAMPLES = 100
+const LATE_ENOUGH = 20
+/** One in twenty may come too late; waiting for the worst would delay all. */
+const LATE_SHARE = 0.95
+/** Beyond this a picture without a stop costs more than it is worth. */
+const MAX_DELAY_MS = 300
+/** Room for a frame that is drawn a little early. */
+const MARGIN_MS = 8
+/** The picture runs this much slower or faster while the delay changes. */
+const DELAY_SPEED = 0.1
 
 export class Interpolator<S extends object> {
   #rules: Rule[]
   #frames: Frame[] = []
   #offsets: number[] = []
   #offset: number | null = null
+  #late: number[] = []
+  #delay: number
+  #wanted: number
+  #drawnAt: number | null = null
 
+  /**
+   * With `delayMs` the delay is that. Without it, it follows the network:
+   * `stateMs`, the time between two states, and how late they come.
+   */
   constructor(
     interpolate: Interpolate = {},
-    private readonly delayMs = 100,
+    private readonly delayMs?: number,
+    private readonly stateMs: number | null = null,
   ) {
+    this.#delay = this.#wanted = delayMs ?? FIRST_DELAY_MS
     this.#rules = Object.entries(interpolate).map(([path, mode]) => ({
       path: path.split('.'),
       mode,
@@ -89,7 +112,7 @@ export class Interpolator<S extends object> {
 
   /** How far behind the newest state it draws, ms. */
   get delay(): number {
-    return this.#rules.length === 0 ? 0 : this.delayMs
+    return this.#rules.length === 0 ? 0 : this.#delay
   }
 
   /** `at` is the room's time the state belongs to, `now` the local clock. */
@@ -108,6 +131,26 @@ export class Interpolator<S extends object> {
     if (this.#offset === null || Math.abs(target - this.#offset) > 250)
       this.#offset = target
     else this.#offset += (target - this.#offset) * 0.1
+    this.#measure(this.#offset - (at - now))
+  }
+
+  /** `late`: how long after the quickest ones this state came. */
+  #measure(late: number): void {
+    if (this.delayMs !== undefined || this.stateMs === null) return
+    this.#late.push(Math.max(0, late))
+    if (this.#late.length > LATE_SAMPLES) this.#late.shift()
+    if (this.#late.length < LATE_ENOUGH) return
+    const sorted = this.#late.toSorted((a, b) => a - b)
+    const usual = sorted[Math.floor((sorted.length - 1) * LATE_SHARE)]!
+    this.#wanted = Math.min(MAX_DELAY_MS, this.stateMs + usual + MARGIN_MS)
+  }
+
+  /** Toward the wanted delay so slowly that the picture never steps back. */
+  #settle(now: number): void {
+    const most = Math.max(0, now - (this.#drawnAt ?? now)) * DELAY_SPEED
+    this.#drawnAt = now
+    const change = this.#wanted - this.#delay
+    this.#delay += Math.min(most, Math.max(-most, change))
   }
 
   reset(): void {
@@ -125,7 +168,8 @@ export class Interpolator<S extends object> {
     const latest = this.#frames.at(-1)
     if (!latest || this.#offset === null) return null
     if (this.#rules.length === 0) return latest.state as S
-    const at = now + this.#offset - this.delayMs
+    this.#settle(now)
+    const at = now + this.#offset - this.#delay
     let i = this.#frames.length - 1
     while (i > 0 && this.#frames[i]!.at > at) i--
     const a = this.#frames[i]!

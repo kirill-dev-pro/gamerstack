@@ -40,12 +40,13 @@ What happens when:
   `v.pipe(v.string(), v.maxLength(80))`.
 - An error in a handler is reported and does not stop the room. When three
   ticks in a row fail, the room is closed.
-- An empty room is closed. Nothing in it is kept, except scores and player data.
+- An empty room is closed after 30 seconds. Nothing in it is kept, except scores
+  and player data, unless it has [`sleep: true`](#rooms-people-come-back-to).
 
 `room` offers `players`, `time` (ms of game time), `tick`, `random()`,
 `code`, `send(to, event, data)` for one-off effects such as an explosion,
 `lock()` and `unlock()` (nobody new joins), `end()` (closes the room for
-everybody), `score`, `load` and `save`.
+everybody), `kick(player)` (puts one out for good), `score`, `load` and `save`.
 
 ## Traps
 
@@ -93,6 +94,36 @@ time left in `hidden`, and change both in one place in `tick`. Start the next
 round in the same room without a click. A game that needs two people says what
 it waits for and offers the link to invite somebody.
 
+## Rooms people come back to
+
+For a game over hours or days, such as chess by turns, a farm or a town, write
+`sleep: true`. When everybody has left, `state` and `hidden` are saved and the
+room stops; the next player wakes it. Invite by the link of a private room: its
+code works for 30 days after the last visit.
+
+- **Leaving is not giving up.** `onLeave` runs when somebody closes the page, so
+  do not delete them there; `onJoin` finds them again by `player.id`:
+
+  ```ts
+  onJoin({ state, player }) {
+    state.sides[player.id] ??= Object.keys(state.sides).length ? 'black' : 'white'
+  }
+  ```
+
+- **Nothing runs while the room sleeps.** `onWake({ state, hidden, room, away })`
+  gets the ms that passed: let plants grow by them, hand over a turn whose time
+  is up. A long time is one step of arithmetic, not a loop of ticks. If something
+  must happen at a moment when nobody is there, such as a message to somebody,
+  this is not the tool: say so.
+- `lock()` keeps strangers out of a match that has begun; who was in it may
+  still return.
+- Call `room.end()` when the game is over, or it waits to be woken.
+- `hidden` must be plain data too: no `Map`, `Set` or class.
+- `testRoom(...).sleep(60_000)` tests a minute away.
+
+A match of a few minutes does not need this: a fresh room is better than half of
+an old one.
+
 ## Turn-based games
 
 Leave out `tickRate` and `tick`; everything happens in `onInput`. Check there
@@ -124,17 +155,43 @@ view({ state, hidden, player }) {
 },
 ```
 
-`match.state` has the type of `state` in the page, not of `view`: write a type
-for the view and cast once. Test it: `match.viewOf(ben)` must not contain
-Anna's cards.
+In the page `match.state` has the type that `view` returns. Test it:
+`match.viewOf(ben)` must not contain Anna's cards. With `maxSpectators`, `player`
+can be somebody who only watches and is not in the state: `?? []` above.
 
-`view` is compared for every player, so do not use it for a fast game that has
-no secrets.
+## Worlds larger than a screen
+
+Everybody gets the whole state, so a world of hundreds of moving things is a lot
+to send. Give each player what is around them:
+
+```ts
+view: ({ state, player }) => ({
+  ...state,
+  ships: nearby(state.ships, state.ships[player.id], 900), // to each side
+}),
+```
+
+Look a little further than the screen, so nothing appears in plain sight. A
+player who is out has no place: pass where their camera is, or they see nothing.
+Scores of everybody go into a small object of their own.
+
+`view` is compared for every player. That costs little next to sending a large
+world, but a small arena that fits on the screen does not need it.
+
+## Other people in the room
+
+- `maxSpectators: 20` lets people watch without a place. They are not in
+  `room.players`, and no handler hears of them.
+- `room.kick(player)` needs a rule for who may do it. Usually it is who opened
+  the private room, `room.players[0]`: take an input such as
+  `{ do: 'kick', id }`, check `player.id`, and kick. A guest who clears the
+  browser is a new person, so this stops the annoying, not the determined.
 
 ## Scores and saves
 
 ```ts
 export const wins = leaderboard({ keep: 'total' }) // or 'best', 'latest'
+export const today = leaderboard({ keep: 'best', periods: ['day', 'week'] })
 export const lap = leaderboard({ keep: 'best', order: 'asc' }) // less is better
 export const profile = playerData({
   schema: v.object({ level: v.number(), skin: v.optional(v.string(), 'red') }),
@@ -142,7 +199,10 @@ export const profile = playerData({
 })
 ```
 
-Register them in `gamerstack({ leaderboards: { wins, lap }, data: { profile } })`.
+A board of the day or the week gives a newcomer a chance that the one of all time
+does not. Declare `periods` from the start: what was scored before is not in them.
+
+Register them in `gamerstack({ leaderboards: { wins, today, lap }, data: { profile } })`.
 In a handler `room.score(wins, player, 1)`, `room.load(profile, player)` and
 `room.save(profile, player, value)` never wait for the database. There are no
 migrations: give a new field in the schema a default. Score only real players;
