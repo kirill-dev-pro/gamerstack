@@ -1,4 +1,27 @@
 import { defineConfig } from 'vite'
 
+const page = (name: string) => new URL(name, import.meta.url).pathname
+
 // Relative addresses work on any host.
-export default defineConfig({ base: './', server: { port: 4310 } })
+export default defineConfig(({ command }) => ({
+  base: './',
+  server: { port: 4310 },
+  define: {
+    'import.meta.env.VITE_GAME_SERVER': JSON.stringify(
+      process.env.VITE_GAME_SERVER ??
+        (command === 'serve'
+          ? 'http://localhost:3710'
+          : 'https://tanks-eqje.vps.kcrz.dev'),
+    ),
+  },
+  build: {
+    rolldownOptions: {
+      input: [
+        page('index.html'),
+        page('durak/index.html'),
+        page('snakes/index.html'),
+        page('race/index.html'),
+      ],
+    },
+  },
+}))

@@ -83,6 +83,8 @@ await client.leaderboard('steps')
 
 `examples/starter` is the game that `gamerstack new` writes, and
 `examples/tanks` a larger one: up to 8 people protect a disk from the computer.
+`examples/arcade` holds three small ones on one server: snakes, a race and a card
+game, all [playable in the browser](https://gamerstack.kcrz.dev/).
 
 ## Commands
 

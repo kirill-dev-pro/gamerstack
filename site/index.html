@@ -3,10 +3,12 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Gamerstack: multiplayer browser games on Bun</title>
+    <title>
+      Make a multiplayer browser game with your AI agent | Gamerstack
+    </title>
     <meta
       name="description"
-      content="Gamerstack runs the server of your browser game, keeps every player in sync and remembers the scores. You or your agent write the rules."
+      content="Make a multiplayer browser game with Claude Code, Codex or Cursor. Gamerstack runs the server, syncs the players and keeps the scores. Play four examples here."
     />
     <meta name="theme-color" content="#1550f0" />
     <link rel="canonical" href="https://gamerstack.kcrz.dev/" />
@@ -145,7 +147,7 @@
         </div>
       </section>
 
-      <section class="ice" data-part>
+      <section class="games" id="games" data-part>
         <svg
           class="edge"
           viewBox="0 0 1440 90"
@@ -156,6 +158,111 @@
             d="M0 90V38l92-18 120 26 148-34 96 30 170-22 88 24 154-36 132 28 98-20 142 30 110-26 90 18v52z"
           />
         </svg>
+        <div class="wide">
+          <h2>Play one right now</h2>
+          <p class="lead">
+            All of them are made with Gamerstack. Pick one and you are in: no
+            menu, no account.
+          </p>
+          <ul class="gallery">
+            <li>
+              <a href="./snakes/">
+                <span class="tile"
+                  ><canvas id="demo-snakes" aria-hidden="true"></canvas
+                ></span>
+                <h3>Snakes in one garden</h3>
+              </a>
+              <p>Eat, grow, and make the others run into you.</p>
+            </li>
+            <li>
+              <a href="./race/">
+                <span class="tile"
+                  ><canvas id="demo-race" aria-hidden="true"></canvas
+                ></span>
+                <h3>Kitchen race</h3>
+              </a>
+              <p>Six small cars, four laps around the breakfast.</p>
+            </li>
+            <li>
+              <a href="./durak/">
+                <span
+                  class="tile"
+                  id="demo-durak"
+                  aria-hidden="true"
+                  inert
+                ></span>
+                <h3>Durak</h3>
+              </a>
+              <p>The Russian card game where only the loser counts.</p>
+            </li>
+          </ul>
+          <div class="tanks">
+            <div class="tanks__text">
+              <h3>Tanks, in an old computer</h3>
+              <p>
+                Protect the disk together with everybody who presses Play, up to
+                eight at a time.
+              </p>
+            </div>
+            <div class="tanks__set" id="tanks-set">
+              <div class="pc">
+                <div class="pc__case">
+                  <div class="pc__screen">
+                    <canvas
+                      id="tanks-game"
+                      role="img"
+                      aria-label="Tanks in a field of bricks, drawn in big pixels. The computer attacks a disk, people protect it."
+                    ></canvas>
+                    <form class="pc__menu" id="tanks-menu">
+                      <input
+                        id="tanks-name"
+                        maxlength="24"
+                        autocomplete="off"
+                        placeholder="Your name"
+                        aria-label="Your name"
+                      />
+                      <button type="submit">Play</button>
+                      <p id="tanks-problem" role="alert"></p>
+                    </form>
+                  </div>
+                  <div class="pc__chin">
+                    <p id="tanks-how">
+                      <span class="mouse">Arrows drive, space shoots.</span>
+                    </p>
+                    <button id="tanks-sound" type="button" hidden>
+                      Sound off
+                    </button>
+                    <button id="tanks-leave" type="button" hidden>Leave</button>
+                    <i aria-hidden="true"></i>
+                  </div>
+                </div>
+                <div class="pc__foot" aria-hidden="true"></div>
+              </div>
+              <div class="pad" id="tanks-pad" hidden>
+                <div
+                  class="pad__cross"
+                  id="tanks-cross"
+                  aria-label="Drive"
+                ></div>
+                <button class="pad__fire" id="tanks-fire" type="button">
+                  Fire
+                </button>
+              </div>
+            </div>
+            <p class="tanks__links">
+              <a href="https://tanks-eqje.vps.kcrz.dev"
+                >Open the tanks on a full screen</a
+              >
+              <a
+                href="https://github.com/kirill-dev-pro/gamerstack/tree/main/examples"
+                >Read the source of all four</a
+              >
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <section class="ice" data-part>
         <div class="wide">
           <h2>One match, and everyone sees the same</h2>
           <p class="lead">
@@ -329,68 +436,6 @@
           </p>
         </div>
       </section>
-
-      <section class="tanks" data-part>
-        <div class="wide">
-          <div class="tanks__text">
-            <h2>Play a finished one right here</h2>
-            <p class="lead">
-              Protect the disk from the computer's tanks. Everybody who presses
-              Play joins the same battle, up to eight at a time.
-            </p>
-          </div>
-          <div class="tanks__set" id="tanks-set">
-            <div class="pc">
-              <div class="pc__case">
-                <div class="pc__screen">
-                  <canvas
-                    id="tanks-game"
-                    role="img"
-                    aria-label="Tanks in a field of bricks, drawn in big pixels. The computer attacks a disk, people protect it."
-                  ></canvas>
-                  <form class="pc__menu" id="tanks-menu">
-                    <input
-                      id="tanks-name"
-                      maxlength="24"
-                      autocomplete="off"
-                      placeholder="Your name"
-                      aria-label="Your name"
-                    />
-                    <button type="submit">Play</button>
-                    <p id="tanks-problem" role="alert"></p>
-                  </form>
-                </div>
-                <div class="pc__chin">
-                  <p id="tanks-how">
-                    <span class="mouse">Arrows drive, space shoots.</span>
-                  </p>
-                  <button id="tanks-sound" type="button" hidden>
-                    Sound off
-                  </button>
-                  <button id="tanks-leave" type="button" hidden>Leave</button>
-                  <i aria-hidden="true"></i>
-                </div>
-              </div>
-              <div class="pc__foot" aria-hidden="true"></div>
-            </div>
-            <div class="pad" id="tanks-pad" hidden>
-              <div class="pad__cross" id="tanks-cross" aria-label="Drive"></div>
-              <button class="pad__fire" id="tanks-fire" type="button">
-                Fire
-              </button>
-            </div>
-          </div>
-          <p class="tanks__links">
-            <a href="https://tanks-eqje.vps.kcrz.dev"
-              >Open it on a full screen</a
-            >
-            <a
-              href="https://github.com/kirill-dev-pro/gamerstack/tree/main/examples/tanks/src"
-              >Read its source</a
-            >
-          </p>
-        </div>
-      </section>
     </main>
 
     <footer data-part>
@@ -402,6 +447,9 @@
           href="https://github.com/kirill-dev-pro/gamerstack/blob/main/site/src/game.ts"
           >Rules of the penguins</a
         >
+        <a href="./snakes/">Multiplayer snake</a>
+        <a href="./race/">Kitchen race</a>
+        <a href="./durak/">Durak online</a>
         <a href="https://www.npmjs.com/package/gamerstack">npm</a>
         <a href="https://bunderhost.kcrz.dev">Bunderhost</a>
       </nav>

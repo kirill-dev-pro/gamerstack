@@ -1,0 +1,21 @@
+{
+  "name": "arcade",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "gamerstack dev",
+    "build": "gamerstack build",
+    "start": "gamerstack start",
+    "bots": "gamerstack bots",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "gamerstack": "workspace:*",
+    "valibot": "^1.4.2"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.3.14",
+    "typescript": "^5.9.3",
+    "vite": "^8.4.6"
+  }
+}

@@ -1,0 +1,190 @@
+.durak {
+  --card: clamp(46px, min(12.5cqw, 11.5cqh), 92px);
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 72px 12px 14px;
+  background: radial-gradient(circle at 50% 45%, #1f8a5b, #0f5c3b);
+}
+.game:has(> .durak) {
+  container-type: size;
+}
+.durak ul {
+  display: flex;
+  justify-content: center;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.durak .others li {
+  min-width: 118px;
+  padding: 8px 14px;
+  border-radius: 16px;
+  background: #0a422b;
+  box-shadow: 0 0 0 0 #ffd84a;
+  text-align: center;
+  transition: box-shadow 0.2s;
+}
+.durak .others .turn {
+  box-shadow: 0 0 0 4px #ffd84a;
+}
+.durak .others b,
+.durak .others small {
+  display: block;
+}
+.durak .others small {
+  font-size: 15px;
+  color: #bfe6d0;
+}
+.durak .backs {
+  display: flex;
+  justify-content: center;
+  height: 34px;
+  margin: 4px 0;
+}
+.durak .backs i {
+  width: 22px;
+  border: 2px solid #fff;
+  border-radius: 5px;
+  background: #e5342b;
+}
+.durak .backs i + i {
+  margin-left: -13px;
+}
+.durak .felt {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  width: min(900px, 100%);
+  min-height: calc(var(--card) * 2);
+}
+.durak .deck {
+  flex: none;
+  display: grid;
+  justify-items: center;
+  gap: 3px;
+  min-width: calc(var(--card) * 1.2);
+  font-size: 15px;
+}
+.durak .cards {
+  flex: 1;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-content: center;
+  gap: 10px 16px;
+}
+.durak .pair {
+  position: relative;
+  padding: 0 calc(var(--card) * 0.3) calc(var(--card) * 0.36) 0;
+}
+.durak .pair .card + .card {
+  position: absolute;
+  top: calc(var(--card) * 0.36);
+  left: calc(var(--card) * 0.3);
+  rotate: 8deg;
+}
+.durak .target .card {
+  outline: 4px solid #ffd84a;
+  cursor: pointer;
+}
+.durak .card,
+.durak button.card {
+  position: relative;
+  flex: none;
+  width: var(--card);
+  min-height: 0;
+  aspect-ratio: 5 / 7;
+  padding: 0;
+  border: 0;
+  border-radius: calc(var(--card) * 0.12);
+  background: #fff;
+  box-shadow: 0 3px 0 #0003;
+  color: #0b1b40;
+  font-size: calc(var(--card) * 0.34);
+  font-weight: 800;
+  line-height: 1;
+  transition: translate 0.15s;
+}
+.durak .card.red {
+  color: #e0222b;
+}
+.durak .card i {
+  position: absolute;
+  top: 9%;
+  left: 10%;
+  font-style: normal;
+  text-align: center;
+}
+.durak .card em {
+  position: absolute;
+  right: 9%;
+  bottom: 7%;
+  font-size: 1.7em;
+  font-style: normal;
+}
+.durak .hint {
+  min-height: 1.5em;
+  font-size: clamp(18px, 2.6cqw, 24px);
+  font-weight: 700;
+  text-align: center;
+}
+.durak .hint.mine {
+  color: #ffd84a;
+}
+.durak .actions {
+  display: flex;
+  justify-content: center;
+  gap: 12px;
+  min-height: 60px;
+  padding: 6px 0;
+}
+.durak button.main {
+  min-width: 130px;
+  background: #ff7a1a;
+  color: #0b1b40;
+  font-weight: 800;
+}
+.durak button.main:hover {
+  background: #ff9443;
+}
+.durak .hand {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 7px;
+  overflow-y: auto;
+  max-height: 40cqh;
+  padding-top: 14px;
+}
+.durak button.card:disabled {
+  filter: brightness(0.72);
+  cursor: default;
+}
+.durak button.card:not(:disabled):hover,
+.durak button.card.chosen {
+  translate: 0 -10px;
+  background: #fff;
+}
+.durak button.card.chosen {
+  outline: 4px solid #ffd84a;
+}
+@container (max-width: 560px) {
+  .durak {
+    padding-top: 68px;
+  }
+  .durak ul {
+    gap: 6px;
+  }
+  .durak .others li {
+    min-width: 0;
+    padding: 6px 9px;
+  }
+  .durak .felt {
+    gap: 8px;
+  }
+}

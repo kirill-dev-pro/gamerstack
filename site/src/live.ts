@@ -9,11 +9,7 @@ import type { demo } from './demo.ts'
 import type { Cursor, State } from './game.ts'
 
 type Demo = typeof demo
-export const SERVER =
-  import.meta.env.VITE_GAME_SERVER ??
-  (import.meta.env.DEV
-    ? 'http://localhost:3710'
-    : 'https://tanks-eqje.vps.kcrz.dev')
+export const SERVER = import.meta.env.VITE_GAME_SERVER
 /** A page nobody looks at gives its place on the ice back. */
 const LEAVE_MS = 20_000
 const SEND_MS = 66

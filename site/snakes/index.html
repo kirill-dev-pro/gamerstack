@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, viewport-fit=cover"
+    />
+    <title>Multiplayer Snake Game in the Browser, Free | Gamerstack</title>
+    <meta
+      name="description"
+      content="A multiplayer snake game that starts in your browser at once: eat apples, grow, and make the others run into you. Play with friends by a link, free, no sign-up."
+    />
+    <meta name="theme-color" content="#1550f0" />
+    <link rel="canonical" href="https://gamerstack.kcrz.dev/snakes/" />
+    <link rel="icon" href="../icon.svg" type="image/svg+xml" />
+    <link rel="icon" href="../icon-96.png" type="image/png" sizes="96x96" />
+    <link rel="apple-touch-icon" href="../apple-touch-icon.png" />
+    <meta property="og:type" content="website" />
+    <meta
+      property="og:title"
+      content="Multiplayer Snake Game in the Browser, Free"
+    />
+    <meta
+      property="og:description"
+      content="A multiplayer snake game that starts in your browser at once: eat apples, grow, and make the others run into you. Play with friends by a link, free, no sign-up."
+    />
+    <meta property="og:url" content="https://gamerstack.kcrz.dev/snakes/" />
+    <meta
+      property="og:image"
+      content="https://gamerstack.kcrz.dev/snakes.png"
+    />
+    <meta name="twitter:card" content="summary_large_image" />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "VideoGame",
+            "name": "Snakes in one garden",
+            "description": "A multiplayer snake game that starts in your browser at once: eat apples, grow, and make the others run into you. Play with friends by a link, free, no sign-up.",
+            "url": "https://gamerstack.kcrz.dev/snakes/",
+            "image": "https://gamerstack.kcrz.dev/snakes.png",
+            "genre": "Snake game",
+            "playMode": "MultiPlayer",
+            "gamePlatform": "Web browser",
+            "applicationCategory": "Game",
+            "operatingSystem": "Any",
+            "inLanguage": "en",
+            "numberOfPlayers": {
+              "@type": "QuantitativeValue",
+              "minValue": 1,
+              "maxValue": 14
+            },
+            "offers": {
+              "@type": "Offer",
+              "price": 0,
+              "priceCurrency": "USD"
+            },
+            "author": {
+              "@type": "Person",
+              "@id": "https://kcrz.dev/#person",
+              "name": "kcrz",
+              "url": "https://kcrz.dev/"
+            }
+          },
+          {
+            "@type": "BreadcrumbList",
+            "itemListElement": [
+              {
+                "@type": "ListItem",
+                "position": 1,
+                "name": "Gamerstack",
+                "item": "https://gamerstack.kcrz.dev/"
+              },
+              {
+                "@type": "ListItem",
+                "position": 2,
+                "name": "Snakes in one garden",
+                "item": "https://gamerstack.kcrz.dev/snakes/"
+              }
+            ]
+          }
+        ]
+      }
+    </script>
+  </head>
+  <body data-game="snakes">
+    <header class="top">
+      <p><a href="../">Gamerstack</a></p>
+      <nav aria-label="Games">
+        <a href="../snakes/" aria-current="page">Snakes</a
+        ><a href="../race/">Race</a><a href="../durak/">Durak</a>
+      </nav>
+    </header>
+    <main>
+      <section
+        class="game"
+        id="game"
+        aria-label="A garden full of snakes"
+      ></section>
+      <article>
+        <h1>Multiplayer snake in one garden</h1>
+        <p>
+          Everybody who has this page open crawls through the same garden.
+          Apples make your snake longer. Run into somebody else and you turn
+          into apples yourself.
+        </p>
+        <h2>How to play</h2>
+        <ul>
+          <li>
+            Your snake follows the mouse, or the arrow keys and WASD. On a
+            phone, drag a finger anywhere.
+          </li>
+          <li>
+            Only the head is in danger. Your own body does not hurt you, and
+            neither does the hedge.
+          </li>
+          <li>
+            Short snakes are a little quicker than long ones, so even a new
+            snake can cut off the longest one in the garden.
+          </li>
+          <li>
+            Whoever crashes leaves apples along the whole body. Be there first.
+          </li>
+        </ul>
+        <h2>Play with friends</h2>
+        <p>
+          “Invite friends” opens a garden of your own and gives you a link to
+          it. Up to 14 people fit in, and nobody has to sign up. While there are
+          fewer than eight snakes, the computer plays the others.
+        </p>
+        <h2>Make a game like this</h2>
+        <p>
+          It runs on <a href="../">Gamerstack</a>, a package for multiplayer
+          browser games.
+          <a
+            href="https://github.com/kirill-dev-pro/gamerstack/tree/main/examples/arcade/src/snakes"
+            >The source of this game</a
+          >
+          is open, and <a href="../#make">one prompt</a> gets your coding agent
+          started on yours.
+        </p>
+      </article>
+    </main>
+    <script type="module" src="/src/play.ts"></script>
+  </body>
+</html>

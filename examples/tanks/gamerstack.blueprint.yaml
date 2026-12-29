@@ -12,12 +12,23 @@ game:
     - name: arena
       maxPlayers: 8
       tickRate: 30
+    - name: durak
+      maxPlayers: 4
+      tickRate: 10
     - name: floe
       maxPlayers: 60
       tickRate: 30
+    - name: race
+      maxPlayers: 6
+      tickRate: 30
+    - name: snakes
+      maxPlayers: 14
+      tickRate: 30
   leaderboards:
+    - bestLap
     - bestRun
     - kills
+    - longestSnake
   data:
     - profile
 resources:

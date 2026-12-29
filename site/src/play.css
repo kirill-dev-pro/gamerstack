@@ -1,0 +1,101 @@
+:root {
+  --ice: #f1f8ff;
+  --ink: #0b1b40;
+  --font: 'Gabarito Variable', system-ui, sans-serif;
+  color-scheme: light;
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  background: var(--ice);
+  color: var(--ink);
+  font: 500 20px/1.5 var(--font);
+}
+a {
+  color: inherit;
+  text-underline-offset: 0.18em;
+  text-decoration-thickness: 2px;
+}
+:focus-visible {
+  outline: 4px solid #ffc61a;
+  outline-offset: 3px;
+}
+.top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  height: 58px;
+  padding: 0 clamp(14px, 3vw, 40px);
+  background: #1550f0;
+  color: #fff;
+  font-weight: 700;
+}
+.top p {
+  margin: 0;
+  font-size: 23px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+.top nav {
+  display: flex;
+  gap: clamp(14px, 2.4vw, 30px);
+}
+.top a {
+  text-decoration: none;
+}
+.top a:hover,
+.top [aria-current] {
+  text-decoration: underline;
+}
+#game {
+  /* A bit of the text below stays in sight. */
+  height: calc(100svh - 58px - 44px);
+  min-height: 420px;
+  background: #0b1b40;
+}
+article {
+  max-width: 780px;
+  margin: 0 auto;
+  padding: 40px clamp(20px, 4vw, 40px) 90px;
+}
+h1,
+h2 {
+  margin: 0;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  line-height: 1;
+  text-wrap: balance;
+}
+h1 {
+  font-size: clamp(42px, 6vw, 72px);
+}
+h2 {
+  margin-top: 54px;
+  font-size: clamp(28px, 3.4vw, 40px);
+}
+article p,
+article li {
+  text-wrap: pretty;
+}
+article p {
+  margin: 18px 0 0;
+}
+article ul,
+article ol {
+  margin: 18px 0 0;
+  padding-left: 1.3em;
+}
+article li + li {
+  margin-top: 8px;
+}
+@media (max-width: 560px) {
+  .top p {
+    font-size: 19px;
+  }
+  .top nav {
+    font-size: 17px;
+  }
+}

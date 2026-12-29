@@ -1,0 +1,17 @@
+# Gamerstack
+
+> A Bun package that runs the server of a multiplayer browser game: rooms, a steady tick, sync, reconnects, saves and leaderboards. The author, or their coding agent, writes only the rules and the page.
+
+Start a game with `bunx gamerstack@latest new my-game`. It installs a skill for coding agents in `.agents/skills/gamerstack`.
+
+- [README](https://github.com/kirill-dev-pro/gamerstack/blob/main/README.md): the shape of a game and the API
+- [Skill for agents](https://github.com/kirill-dev-pro/gamerstack/blob/main/packages/gamerstack/skills/gamerstack/SKILL.md): how to make, test and ship a game
+- [Examples](https://github.com/kirill-dev-pro/gamerstack/tree/main/examples): the source of the games below
+- [npm](https://www.npmjs.com/package/gamerstack)
+
+## Games made with it
+
+- [Durak](https://gamerstack.kcrz.dev/durak/): the card game, with its rules
+- [Snakes](https://gamerstack.kcrz.dev/snakes/): multiplayer snake
+- [Kitchen race](https://gamerstack.kcrz.dev/race/): top-down racing
+- [Tanks](https://tanks-eqje.vps.kcrz.dev/): co-op against the computer
