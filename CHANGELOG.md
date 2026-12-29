@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [0.3.0] - 2026-12-29
 
 - `join('arena', { predict: { own: 'players.*', step } })`: the own player moves
   at once instead of after a round trip. `step` is the function the room's `tick`

@@ -46,7 +46,7 @@
     },
     "packages/gamerstack": {
       "name": "gamerstack",
-      "version": "0.2.2",
+      "version": "0.3.0",
       "bin": {
         "gamerstack": "./dist/cli.js",
       },
