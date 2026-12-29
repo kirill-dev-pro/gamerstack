@@ -2,7 +2,7 @@
 
 Multiplayer browser games on Bun. You write the rules of the game; Gamerstack
 runs the rooms, a steady server tick, the network, guests, saves and
-leaderboards. [See what it does](https://kirill-dev-pro.github.io/gamerstack/):
+leaderboards. [See what it does](https://gamerstack.kcrz.dev/):
 the page is a game you can play.
 
 ```sh

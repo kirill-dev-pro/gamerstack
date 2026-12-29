@@ -28,7 +28,7 @@ and its milestones are in the Bunderhost repository,
 `examples/starter` the game they start from; the build copies it to
 `packages/gamerstack/template`. A change of the API or of a limit changes both.
 
-`site` is https://kirill-dev-pro.github.io/gamerstack/. It runs the room, the
+`site` is https://gamerstack.kcrz.dev/. It runs the room, the
 scheduler and the interpolation from `packages/gamerstack/src` in the browser,
 so a change there can change the page. The prompt on it has to match what
 `gamerstack new` and the skill do.
