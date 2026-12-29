@@ -1,5 +1,15 @@
 # Changelog
 
+## [Unreleased]
+
+- `join('arena', { predict: { own: 'players.*', step } })`: the own player moves
+  at once instead of after a round trip. `step` is the function the room's `tick`
+  uses; the client plays it for the inputs the server has not heard yet, on top
+  of each state from the server. In the tanks, with a lag of 120 ms, a key press
+  shows after 18 ms instead of 225.
+- The protocol is now version 2: a page and a server from before and after this
+  version do not play together. The page says to reload.
+
 ## [0.2.2] - 2026-12-28
 
 - Things that appear or go no longer jump. `sample()` mixed the newest state

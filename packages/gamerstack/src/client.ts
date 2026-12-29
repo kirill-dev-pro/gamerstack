@@ -2,6 +2,7 @@
 //
 // Browser code: no Bun APIs, and only types from the game.
 import type { Game, RoomInput, RoomState } from './game.ts'
+import type { At, Predict, PredictContext } from './prediction.ts'
 import type {
   ClientMessage,
   EndReason,
@@ -15,9 +16,18 @@ import type { ScoreRow } from './records.ts'
 
 import { Interpolator } from './interpolation.ts'
 import { applyPatch } from './patch.ts'
+import { Predictor } from './prediction.ts'
 import { PROTOCOL_VERSION } from './protocol.ts'
 
-export type { EndReason, PlayerInfo, RefusalCode, ScoreRow }
+export type {
+  At,
+  EndReason,
+  PlayerInfo,
+  Predict,
+  PredictContext,
+  RefusalCode,
+  ScoreRow,
+}
 
 export type ConnectOptions = {
   /** Where the game server is. Default: the page's own origin. */
@@ -74,7 +84,8 @@ export type Match<S = unknown, I = unknown> = {
   readonly connected: boolean
   /**
    * The state to draw in this frame, with motion made smooth: with
-   * `interpolate`, all of it as it was `delayMs` ago.
+   * `interpolate`, all of it as it was `delayMs` ago. With `predict`, the own
+   * player in it is where the inputs sent so far will have brought it.
    */
   sample(): S
   send(input: I): void
@@ -97,9 +108,12 @@ export type MatchOf<G extends Game, K extends keyof G['rooms']> = Match<
 >
 
 export type GameClient<G extends Game> = {
-  join<K extends keyof G['rooms'] & string>(
+  join<K extends keyof G['rooms'] & string, P extends string = string>(
     room: K,
-    options?: JoinOptions,
+    options?: JoinOptions & {
+      /** Moves the own player at once, before the server answers. */
+      predict?: Predict<RoomState<G['rooms'][K]>, RoomInput<G['rooms'][K]>, P>
+    },
   ): Promise<MatchOf<G, K>>
   leaderboard(
     name: keyof G['leaderboards'] & string,
@@ -122,12 +136,18 @@ export function connect<G extends Game>(
   const tokens = tokenStorage(options.identity, base)
   return {
     async join(room, joinOptions = {}) {
-      const match = new LiveMatch(base, tokens, options, {
-        room,
-        ...(options.name === undefined ? {} : { name: options.name }),
-        ...(joinOptions.private ? { private: true } : {}),
-        ...(joinOptions.code === undefined ? {} : { code: joinOptions.code }),
-      })
+      const match = new LiveMatch(
+        base,
+        tokens,
+        options,
+        {
+          room,
+          ...(options.name === undefined ? {} : { name: options.name }),
+          ...(joinOptions.private ? { private: true } : {}),
+          ...(joinOptions.code === undefined ? {} : { code: joinOptions.code }),
+        },
+        joinOptions.predict as Predict | undefined,
+      )
       await match.start()
       return match as never
     },
@@ -187,6 +207,7 @@ class LiveMatch {
   #release = ''
   #socket: WebSocket | null = null
   #interpolator = new Interpolator()
+  #predictor: Predictor | null = null
   #listeners = new Map<string, Set<Listener>>()
   #events: { key: string; data: unknown }[] = []
   #over = false
@@ -200,6 +221,7 @@ class LiveMatch {
     private readonly tokens: TokenStorage,
     private readonly options: ConnectOptions,
     private readonly wanted: Omit<Hello, 't' | 'v' | 'token'>,
+    private readonly predict: Predict | undefined,
   ) {}
 
   /** Resolves with the first state, so `match.state` is there from the start. */
@@ -221,11 +243,26 @@ class LiveMatch {
   }
 
   sample(): object {
-    return this.#interpolator.sample(performance.now()) ?? this.state
+    const now = performance.now()
+    const state = this.#interpolator.sample(now) ?? this.state
+    return this.#predicting(now)?.sample(state) ?? state
   }
 
   send(input: unknown): void {
-    if (this.connected) this.#write({ t: 'i', d: input })
+    if (!this.connected) return
+    const predictor = this.#predicting(performance.now())
+    if (!predictor) return this.#write({ t: 'i', d: input })
+    // A copy: the page may go on changing the object it has sent.
+    const n = predictor.send(structuredClone(input))
+    this.#write({ t: 'i', d: input, n })
+  }
+
+  /** The predictor with its clock at `now`; null when there is none. */
+  #predicting(now: number): Predictor | null {
+    const server = this.#interpolator.clock(now)
+    if (!this.#predictor || server === null) return null
+    this.#predictor.tell(now, server, this.latency ?? 0)
+    return this.#predictor
   }
 
   on(event: string, listener: Listener): () => void {
@@ -314,6 +351,15 @@ class LiveMatch {
         for (const message of Array.isArray(frame) ? frame : [frame]) {
           if (message.t === 'refused')
             return reject(new JoinError(message.code, message.message))
+          if (message.t === 'welcome' && this.predict && !message.tickRate) {
+            reject(
+              new JoinError(
+                'bad_request',
+                '`predict` needs a room with a tickRate.',
+              ),
+            )
+            return socket.close()
+          }
           this.#receive(message)
           if (message.t !== 'f' || settled) continue
           settled = true
@@ -345,12 +391,23 @@ class LiveMatch {
           message.interpolate,
           this.options.delayMs,
         )
+        if (this.#predictor) this.#predictor.reconnected()
+        else if (this.predict && message.tickRate)
+          this.#predictor = new Predictor(
+            this.predict,
+            message.me,
+            message.tickRate,
+            message.interpolate,
+          )
         break
       case 'f':
         this.#setState(message.s, message.g)
         break
       case 'd':
         this.#setState(applyPatch(this.state, message.p), message.g)
+        break
+      case 'a':
+        this.#predictor?.heard(message.n, message.g)
         break
       case 'players':
         this.players = message.players
@@ -382,6 +439,7 @@ class LiveMatch {
   #setState(state: object, at: number): void {
     this.state = state
     this.#interpolator.push(state, at, performance.now())
+    this.#predictor?.push(state, at)
     this.#emit('own:state', state)
   }
 

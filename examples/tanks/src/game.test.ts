@@ -2,6 +2,7 @@ import { expect, test } from 'bun:test'
 import { testRoom } from 'gamerstack/testing'
 
 import { pilot } from './computer'
+import { predict } from './drive'
 import {
   COMPUTER_START,
   DISK,
@@ -84,6 +85,22 @@ test('a tank stops at a wall, shoots it away and drives through', () => {
   game.advanceSeconds(6)
   expect(tank.y).toBeLessThan(140)
   expect(Object.keys(game.state.gone).length).toBeGreaterThan(8)
+})
+
+test('the page drives the own tank exactly as the server does', () => {
+  const { game, anna, tank } = battle()
+  Object.assign(tank, { x: 24, y: 200, dir: 0 })
+  const state = structuredClone(game.state)
+  const own = state.tanks[anna.id]!
+  for (const dir of [0, 1, 0, 3, 2, null, 1] as const) {
+    const input = { dir, fire: false }
+    game.input(anna, input)
+    for (let i = 0; i < 17; i++) {
+      game.advance()
+      predict.step(own, { input, state, dt: 1 / 30 })
+      expect([own.x, own.y, own.dir]).toEqual([tank.x, tank.y, tank.dir])
+    }
+  }
 })
 
 test('an enemy counts for who destroyed it', () => {

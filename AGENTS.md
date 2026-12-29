@@ -15,8 +15,10 @@ and its milestones are in the Bunderhost repository,
 - `host.ts` — who joins which room, reconnects, draining. Connections and the
   clock are passed in, so `host.test.ts` moves time by hand.
 - `server.ts` — Bun.serve around the host. `cli.ts` around that.
-- `patch.ts`, `interpolation.ts`, `protocol.ts`, `client.ts` — run in browsers:
-  no Bun or Node APIs, no runtime import of server files.
+- `patch.ts`, `interpolation.ts`, `prediction.ts`, `protocol.ts`, `client.ts` — run
+  in browsers: no Bun or Node APIs, no runtime import of server files.
+- `prediction.ts` plays the inputs the server has not heard yet on top of its last
+  state. `prediction.test.ts` has a network in it, in time moved by hand.
 - `blueprint.ts` — the contract the host reads; Bunderhost parses it with its own
   copy of the schema (`src/blueprint/game.ts` there).
 - `telemetry.ts` — reports to Bunderhost. Metric names are a closed list there: a

@@ -54,7 +54,8 @@ everybody), `score`, `load` and `save`.
 - **What moves lives in an object keyed by id**, not in an array. An array is
   sent whole whenever anything in it changes.
 - **Round what you send:** `Math.round(x * 10) / 10`. Speeds, timers and reload
-  times that nobody draws belong into `hidden`.
+  times that nobody draws belong into `hidden`, unless the page
+  [predicts](page.md#your-own-player-feels-slow) with them.
 - **Count down in `hidden` and send whole seconds.** A number that changes every
   tick is sent every time.
 - **Remember the input, act in `tick`.** `onInput` stores the direction, `tick`

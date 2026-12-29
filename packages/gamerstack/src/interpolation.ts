@@ -15,7 +15,12 @@ const TURN = Math.PI * 2
 const isObject = (value: unknown): value is Dict =>
   typeof value === 'object' && value !== null
 
-function mix(a: number, b: number, t: number, mode: InterpolationMode) {
+export function mix(
+  a: number,
+  b: number,
+  t: number,
+  mode: InterpolationMode,
+): number {
   if (mode === 'linear') return a + (b - a) * t
   // The short way round: from 350° to 10° is 20°, not 340° back.
   const turn = ((((b - a) % TURN) + TURN * 1.5) % TURN) - Math.PI
@@ -109,6 +114,11 @@ export class Interpolator<S extends object> {
     this.#frames = []
     this.#offsets = []
     this.#offset = null
+  }
+
+  /** The room's time as the messages show it; null before the first state. */
+  clock(now: number): number | null {
+    return this.#offset === null ? null : now + this.#offset
   }
 
   sample(now: number): S | null {

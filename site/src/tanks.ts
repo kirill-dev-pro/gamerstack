@@ -10,6 +10,7 @@ import type { ServerFrame } from '../../packages/gamerstack/src/protocol.ts'
 import { Battle } from '../../examples/tanks/src/battle.ts'
 import { pilot } from '../../examples/tanks/src/computer.ts'
 import { Controls } from '../../examples/tanks/src/controls.ts'
+import { predict } from '../../examples/tanks/src/drive.ts'
 import { arena } from '../../examples/tanks/src/game.ts'
 import { FONT, Picture } from '../../examples/tanks/src/picture.ts'
 import { mute } from '../../examples/tanks/src/sound.ts'
@@ -144,7 +145,7 @@ export function tanks(): { run(on: boolean, wanted: boolean): void } {
         // Every tab is a tank of its own.
         identity: 'tab',
         ...(name ? { name } : {}),
-      }).join('arena')
+      }).join('arena', { predict })
       show(true)
       ;(document.activeElement as HTMLElement | null)?.blur()
       battle.enter(match, (reason) => {

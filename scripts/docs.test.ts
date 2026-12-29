@@ -11,7 +11,13 @@ test('the published README is the one of the repository', async () => {
 })
 
 test('browser code imports nothing that needs a server', async () => {
-  for (const file of ['client', 'patch', 'interpolation', 'protocol']) {
+  for (const file of [
+    'client',
+    'patch',
+    'interpolation',
+    'prediction',
+    'protocol',
+  ]) {
     const source = await read(`packages/gamerstack/src/${file}.ts`)
     expect([file, /\bBun\.|\bprocess\.|Buffer/.test(source)]).toEqual([
       file,
@@ -20,9 +26,12 @@ test('browser code imports nothing that needs a server', async () => {
     for (const [, from] of source.matchAll(
       /^import (?!type)[^;]*?from '([^']+)'/gm,
     ))
-      expect(['./patch.ts', './interpolation.ts', './protocol.ts']).toContain(
-        from!,
-      )
+      expect([
+        './patch.ts',
+        './interpolation.ts',
+        './prediction.ts',
+        './protocol.ts',
+      ]).toContain(from!)
   }
 })
 

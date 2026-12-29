@@ -118,6 +118,35 @@ alone. Elsewhere a second tab is the same player, and the match moves there.
   connection keeps its place for 20 seconds, and the client returns by itself.
 - **Rooms live in memory.** A crash ends the matches in them.
 
+## The own player without a delay
+
+`sample()` is a little in the past, and an input needs a round trip, so the own
+player answers to a key about 100 ms and a round trip later. In a game of snakes
+nobody minds. Where it matters, give `join` the function that moves a player in
+`tick`, from a file that the server and the page share:
+
+```ts
+const match = await client.join('arena', {
+  predict: {
+    own: 'players.*', // `*` is the own id
+    step: (own, { input, dt }) => input && walk(own, input, dt),
+  },
+})
+```
+
+`sample()` then has the own player where the inputs sent so far will have
+brought it, and everybody else as before. The server still decides: each state
+from it is the new start, and the inputs it had not heard yet are played again
+on top. A difference glides away; with `snap: 50` one of more than 50 units, such
+as a new start elsewhere, is shown at once.
+
+- `step` may change only `own`, and what it reads has to be in `state`: a speed
+  that lies in `hidden` cannot be predicted.
+- `input` is the last one sent, or null. A press that counts once, such as a
+  jump, is in `arrived`, the inputs that arrive with this very tick.
+- What others do is not known in advance. Shots, hits and scores come from the
+  server, and it does not turn back time to where a shooter saw the target.
+
 ## Saves and leaderboards
 
 ```ts

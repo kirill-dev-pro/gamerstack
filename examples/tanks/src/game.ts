@@ -8,14 +8,13 @@ import {
 import * as v from 'valibot'
 
 import { enemyOrder, type Order } from './computer'
+import { drive, isClose, round, SPEED } from './drive'
 import {
   CELL,
   COMPUTER_START,
   DISK,
-  fits,
   PEOPLE_START,
   STEP,
-  TILE,
   tileAt,
   type Dir,
   type Gone,
@@ -36,6 +35,8 @@ export type Tank = {
   life: 'out' | 'coming' | 'here'
   shield: boolean
 }
+/** What a player holds down. */
+export type Input = { dir: Dir | null; fire: boolean }
 type Shot = { x: number; y: number; dir: Dir }
 export type State = {
   stage: number
@@ -72,7 +73,7 @@ const PHASE = { ready: 1.6, won: 3.5, lost: 4.5 }
 const OUT_SECONDS = 1.6
 const COMING_SECONDS = 1
 const SHIELD_SECONDS = 2.5
-const PERSON = { speed: 62, shot: 190, reload: 0.22 }
+const PERSON = { speed: SPEED, shot: 190, reload: 0.22 }
 const ENEMY = {
   plain: { speed: 34, shot: 110, hp: 1 },
   fast: { speed: 60, shot: 120, hp: 1 },
@@ -90,7 +91,6 @@ export const profile = playerData({
   initial: () => ({ matches: 0, kills: 0, deaths: 0 }),
 })
 
-const round = (value: number) => Math.round(value * 100) / 100
 const newMind = (): Mind => ({
   order: { dir: null, fire: false },
   timer: 0,
@@ -98,9 +98,6 @@ const newMind = (): Mind => ({
   turnIn: 0,
   run: 0,
 })
-const isClose = (a: Shot | Tank, b: { x: number; y: number }, by: number) =>
-  Math.abs(a.x - b.x) < by && Math.abs(a.y - b.y) < by
-
 function appear(tank: Tank, mind: Mind, at: { x: number; y: number }) {
   Object.assign(tank, { ...at, life: 'coming', shield: false })
   mind.timer = COMING_SECONDS
@@ -160,39 +157,6 @@ function sendEnemy(state: State, hidden: Hidden, room: Room, dt: number) {
   state.tanks[`c${id}`] = tank
   state.waiting--
   hidden.nextEnemy = 1.8
-}
-
-function drive(state: State, tank: Tank, dir: Dir, distance: number) {
-  if (dir !== tank.dir) {
-    tank.dir = dir
-    // On the grid of the walls again, so it fits between them.
-    if (dir % 2 === 0) tank.x = Math.round(tank.x / TILE) * TILE
-    else tank.y = Math.round(tank.y / TILE) * TILE
-  }
-  const step = STEP[dir]
-  for (const other of Object.values(state.tanks)) {
-    if (other === tank || other.life !== 'here') continue
-    const ahead = (other.x - tank.x) * step.x + (other.y - tank.y) * step.y
-    // Who stands too near may still drive away.
-    if (ahead > 0 && isClose(tank, other, CELL)) return
-  }
-  const x = tank.x + step.x * distance
-  const y = tank.y + step.y * distance
-  if (fits(state.stage, state.gone, x, y)) {
-    tank.x = round(x)
-    tank.y = round(y)
-    return
-  }
-  // The rest of the way to the wall.
-  const wall = (value: number, way: number) =>
-    way > 0
-      ? Math.floor(value / TILE) * TILE
-      : way < 0
-        ? Math.ceil(value / TILE) * TILE
-        : value
-  const to = { x: wall(x, step.x), y: wall(y, step.y) }
-  if ((to.x - tank.x) * step.x + (to.y - tank.y) * step.y > 0)
-    if (fits(state.stage, state.gone, to.x, to.y)) Object.assign(tank, to)
 }
 
 function fire(hidden: Hidden, state: State, id: string, speed: number) {

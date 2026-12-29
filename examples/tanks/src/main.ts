@@ -5,6 +5,7 @@ import type { game } from './game'
 
 import { Battle } from './battle'
 import { Controls } from './controls'
+import { predict } from './drive'
 import { FONT, Picture } from './picture'
 import { mute } from './sound'
 
@@ -41,6 +42,7 @@ menu.addEventListener('submit', async (event) => {
   byId('problem').textContent = ''
   try {
     const match = await client(name).join('arena', {
+      predict,
       ...(code ? { code } : {}),
       ...(button?.value === 'private' ? { private: true } : {}),
     })

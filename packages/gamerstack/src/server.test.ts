@@ -283,6 +283,59 @@ test('an imitated bad network delays both ways and keeps the order', async () =>
   expect(match.latency!).toBeGreaterThan(75)
 })
 
+test('a page moves its own player before the server has heard of it', async () => {
+  const run = (own: { x: number }, dx: number, dt: number) =>
+    void (own.x += dx * 100 * dt)
+  const track = room({
+    maxPlayers: 2,
+    tickRate: 30,
+    input: v.object({ dx: v.number() }),
+    interpolate: { 'runners.*.x': 'linear' },
+    state: () => ({ runners: {} as Record<string, { x: number }> }),
+    hidden: () => ({ dx: 0 }),
+    onJoin: ({ state, player }) => void (state.runners[player.id] = { x: 0 }),
+    onInput: ({ hidden, input }) => void (hidden.dx = input.dx),
+    tick({ state, hidden, dt }) {
+      for (const runner of Object.values(state.runners))
+        run(runner, hidden.dx, dt)
+    },
+  })
+  const duel = room({
+    maxPlayers: 2,
+    input: v.object({ dx: v.number() }),
+    state: () => ({ runners: {} as Record<string, { x: number }> }),
+  })
+  const racing = gamerstack({ rooms: { track, duel } })
+  const server = await serveGame(racing, {
+    port: 0,
+    secret: 'test',
+    network: { lagMs: 200, jitterMs: 0 },
+  })
+  servers.push(server)
+  const client = connect<typeof racing>({ url: server.url.href })
+  const predict = {
+    own: 'runners.*',
+    step: (
+      own: { x: number },
+      { input, dt }: { input: { dx: number } | null; dt: number },
+    ) => run(own, input?.dx ?? 0, dt),
+  } as const
+  const match = await client.join('track', { predict })
+  await until(() => match.latency !== null, 'the latency')
+  const x = () => match.sample().runners[match.me]!.x
+  match.send({ dx: 1 })
+  await Bun.sleep(100)
+  expect(match.state.runners[match.me]!.x).toBe(0)
+  expect(x()).toBeGreaterThan(5)
+  await until(() => match.state.runners[match.me]!.x > 20, 'the server')
+  expect(x()).toBeGreaterThan(match.state.runners[match.me]!.x)
+  match.send({ dx: 0 })
+  await Bun.sleep(1_000)
+  expect(x()).toBeCloseTo(match.state.runners[match.me]!.x, 1)
+  match.leave()
+  await expect(client.join('duel', { predict })).rejects.toThrow('tickRate')
+})
+
 test('bots fill the rooms and report on the server', async () => {
   const { url } = await serve()
   const report = await runBots({

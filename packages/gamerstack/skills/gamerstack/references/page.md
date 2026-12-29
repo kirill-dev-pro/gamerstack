@@ -62,8 +62,39 @@ games this is fine. If steering feels heavy:
 1. show what a press does at once, before the server answers: a turn, a flash
    at the muzzle, a sound;
 2. lower the delay with `connect({ delayMs: 60 })`;
-3. move the own player in the page with the same function the server uses, kept
-   in `world.ts`, and pull it gently towards `match.state` in every frame.
+3. predict it. Move what `tick` does to one player into a function in
+   `world.ts`, call it in `tick`, and give it to `join` as well:
+
+```ts
+// world.ts, for the server and the page
+export function run(own: Runner, input: Input, dt: number) {}
+
+// main.ts
+const match = await client.join('arena', {
+  predict: {
+    own: 'runners.*', // `*` is the own id
+    step(own, { input, arrived, state, dt }) {
+      if (state.phase === 'play' && input) run(own, input, dt)
+    },
+    snap: 100, // a new start further away than this does not glide
+  },
+})
+```
+
+`sample()` then has the own player in the present and everybody else 100 ms in
+the past. To keep the two apart:
+
+- `step` does for the own player all that `tick` does, with the same conditions:
+  the phase, `alive`, walls. It changes only `own`. Where it differs from `tick`,
+  the player glides back all the time.
+- What it reads is in `state`. Move a speed or the time of a dash there from
+  `hidden`, and round the same way in both.
+- A press that counts once is in `arrived`, the inputs that arrive with this
+  tick: `arrived.some((one) => one.dash)`. `input` holds until the next one.
+- The own player touches a coin before the server says so. Hide it in the page at
+  once, and count it when the server does.
+- A shot is not predicted: show the flash and the sound with the press.
+- Test it: play the same inputs in `testRoom` and with `step`, and compare.
 
 Judge it with `bun run dev --lag 120 --jitter 30`, not on a bare localhost.
 

@@ -4,7 +4,7 @@
 import type { Interpolate } from './interpolation.ts'
 import type { Patch } from './patch.ts'
 
-export const PROTOCOL_VERSION = 1
+export const PROTOCOL_VERSION = 2
 
 export type Hello = {
   t: 'hello'
@@ -23,7 +23,8 @@ export type Hello = {
 
 export type ClientMessage =
   | Hello
-  | { t: 'i'; d: unknown }
+  /** An input; `n` counts them when the client wants to know they came. */
+  | { t: 'i'; d: unknown; n?: number }
   | { t: 'p'; c: number }
   | { t: 'leave' }
 
@@ -64,12 +65,16 @@ export type ServerMessage =
       release: string
       room: { id: string; type: string; code: string | null }
       interpolate: Interpolate
+      /** Null in a turn-based room. */
+      tickRate: number | null
     }
   | { t: 'refused'; code: RefusalCode; message: string }
   /** The whole state at game time `g`, ms. */
   | { t: 'f'; g: number; s: object }
   /** What changed since the last state. */
   | { t: 'd'; g: number; p: Patch }
+  /** The state at game time `g` has this player's inputs up to `n` in it. */
+  | { t: 'a'; g: number; n: number }
   | { t: 'players'; players: PlayerInfo[] }
   | { t: 'e'; n: string; d?: unknown }
   | { t: 'p'; c: number }

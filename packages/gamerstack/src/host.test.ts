@@ -29,6 +29,9 @@ const broken = room({
 })
 const game = gamerstack({ rooms: { counter, broken } })
 
+const lastAck = (messages: ServerMessage[]) =>
+  messages.findLast((message) => message.t === 'a')
+
 function world(limits: Partial<HostLimits> = {}) {
   let now = 0
   let timers: { at: number; fn: () => void }[] = []
@@ -321,4 +324,33 @@ test('the events of a tick travel with its state in one message', async () => {
     ['e', 'e', 'e', 'd'],
     ['e', 'e', 'e', 'd'],
   ])
+})
+
+test('a client that counts its inputs hears which the state knows', async () => {
+  const { client, advance } = world()
+  const anna = await client()
+  const ben = await client()
+  const { token } = anna.find('welcome')!
+  expect(anna.find('welcome')!.tickRate).toBe(10)
+  const say = (who: typeof anna, n?: unknown) =>
+    who.session.message(JSON.stringify({ t: 'i', d: { add: 1 }, n }))
+  await say(anna, 6)
+  await say(anna, 7)
+  for (const n of [undefined, 'x', 1.5, null]) await say(ben, n)
+  advance(300)
+  expect(lastAck(anna.take())).toMatchObject({ n: 7 })
+  expect(lastAck(ben.take())).toBeUndefined()
+  // Told once, not with every state.
+  advance(300)
+  expect(anna.find('d')).toBeDefined()
+  expect(lastAck(anna.take())).toBeUndefined()
+
+  // The same person in a new page, which begins to count again.
+  await say(anna, 8)
+  const again = await client({ token })
+  advance(300)
+  expect(lastAck(again.take())).toBeUndefined()
+  await say(again, 1)
+  advance(300)
+  expect(lastAck(again.take())).toMatchObject({ n: 1 })
 })

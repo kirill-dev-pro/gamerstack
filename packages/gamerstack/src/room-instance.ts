@@ -23,7 +23,10 @@ export type RoomSink = {
 
 type Entry = {
   player: { id: string; name: string; connected: boolean }
-  inputs: unknown[]
+  inputs: { value: unknown; n: number }[]
+  /** The number of the last input handled, and the one the client knows of. */
+  heard: number
+  told: number
   /** `full` waits for a snapshot; `paused` gets nothing until it caught up. */
   sync: 'full' | 'patch' | 'paused'
   /** With `view`: what this player was sent last. */
@@ -156,6 +159,8 @@ export class RoomInstance {
     const entry: Entry = {
       player: { id: who.id, name: who.name, connected: true },
       inputs: [],
+      heard: 0,
+      told: 0,
       sync: 'full',
       sent: null,
       outbox: [],
@@ -188,6 +193,9 @@ export class RoomInstance {
     entry.player.connected = connected
     entry.sync = connected ? 'full' : 'paused'
     entry.outbox = []
+    // Another page of the same player counts its inputs from the start.
+    entry.heard = entry.told = 0
+    for (const input of entry.inputs) input.n = 0
     this.#sendPlayers()
     if (connected) this.#flush()
     this.#deliver()
@@ -203,8 +211,11 @@ export class RoomInstance {
     this.#deliver()
   }
 
-  /** False when the input does not match the schema or the queue is full. */
-  input(playerId: string, value: unknown): boolean {
+  /**
+   * False when the input does not match the schema or the queue is full. `n` is
+   * the client's number of it, which goes back with the state it is in.
+   */
+  input(playerId: string, value: unknown, n = 0): boolean {
     const entry = this.#entries.get(playerId)
     if (!entry || this.ended) return false
     const result = this.definition.input['~standard'].validate(value)
@@ -213,7 +224,7 @@ export class RoomInstance {
     if (result.issues) return false
     if (this.definition.tickRate) {
       if (entry.inputs.length >= MAX_QUEUED_INPUTS) return false
-      entry.inputs.push(result.value)
+      entry.inputs.push({ value: result.value, n })
       return true
     }
     this.#handle('onInput', { player: entry.player, input: result.value })
@@ -233,8 +244,10 @@ export class RoomInstance {
       if (entry.inputs.length === 0) continue
       const inputs = entry.inputs
       entry.inputs = []
-      for (const input of inputs)
-        this.#handle('onInput', { player: entry.player, input })
+      for (const { value, n } of inputs) {
+        this.#handle('onInput', { player: entry.player, input: value })
+        entry.heard = Math.max(entry.heard, n)
+      }
     }
     if (tick) ok = this.#handle('tick', { dt: 1 / tickRate })
     const slot = (n: number) => Math.floor((n * this.#sendRate) / tickRate)
@@ -300,6 +313,7 @@ export class RoomInstance {
     try {
       if (this.definition.view) this.#flushViews()
       else this.#flushShared()
+      this.#acknowledge()
       return true
     } catch (error) {
       // `sent` may be half updated; everyone starts again from a snapshot.
@@ -361,6 +375,21 @@ export class RoomInstance {
           entry,
           JSON.stringify({ t: 'd', g, p: patch } satisfies ServerMessage),
         )
+    }
+  }
+
+  /** Tells who counts their inputs which of them this state knows. */
+  #acknowledge(): void {
+    for (const entry of this.#entries.values()) {
+      if (entry.sync !== 'patch' || entry.told === entry.heard) continue
+      entry.told = entry.heard
+      entry.outbox.push(
+        JSON.stringify({
+          t: 'a',
+          g: this.time,
+          n: entry.heard,
+        } satisfies ServerMessage),
+      )
     }
   }
 

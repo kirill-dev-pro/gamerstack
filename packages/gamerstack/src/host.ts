@@ -320,6 +320,7 @@ export class GameHost {
       release: this.options.release,
       room: { id: instance.id, type: instance.type, code: instance.code },
       interpolate: instance.definition.interpolate ?? {},
+      tickRate: instance.definition.tickRate ?? null,
     } satisfies ServerMessage)
     this.stats.bytesOut += json.length
     connection.send(json)
@@ -400,10 +401,12 @@ export class GameHost {
   }
 
   /** @internal */
-  input(room: OpenRoom, playerId: string, value: unknown): void {
+  input(room: OpenRoom, playerId: string, value: unknown, n?: unknown): void {
     this.onEnter(room.instance.type)
     this.stats.inputs++
-    if (!room.instance.input(playerId, value)) this.stats.inputsRejected++
+    const number = Number.isSafeInteger(n) ? (n as number) : 0
+    if (!room.instance.input(playerId, value, number))
+      this.stats.inputsRejected++
   }
 
   get inputRate(): number {
@@ -496,7 +499,7 @@ export class Session {
     if (!place) return this.#greeted ? undefined : this.#bad()
     if (message.t === 'i') {
       if (this.#allowed())
-        this.#host.input(place.room, place.playerId, message.d)
+        this.#host.input(place.room, place.playerId, message.d, message.n)
       else this.#host.stats.inputsRejected++
     } else if (message.t === 'leave') {
       this.#place = null
