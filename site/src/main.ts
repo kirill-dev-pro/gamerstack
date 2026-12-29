@@ -7,7 +7,9 @@ import { draw, everyFrame, play } from './stage.ts'
 import { tanks } from './tanks.ts'
 import { vignettes } from './vignettes.ts'
 
-hero()
+hero(() => {
+  if (!wanted) toggle()
+})
 devices()
 compare()
 vignettes()
@@ -20,6 +22,12 @@ live.onPeople = (count) => {
   online.textContent = `${count} online`
   if (count === null) cursors()
 }
+
+// On a phone the count would lie on the red button.
+new IntersectionObserver((entries) => {
+  const { isIntersecting } = entries.at(-1)!
+  document.body.classList.toggle('steering', isIntersecting)
+}).observe(document.querySelector('#gamepad')!)
 
 // ---------- motion can be stopped, and starts stopped for who asked ----------
 
@@ -37,10 +45,11 @@ function apply() {
   else live.quit()
   pause.textContent = wanted ? 'Pause' : 'Play'
 }
-pause.addEventListener('click', () => {
+function toggle() {
   wanted = !wanted
   apply()
-})
+}
+pause.addEventListener('click', toggle)
 calm.addEventListener('change', () => {
   wanted = !calm.matches
   apply()

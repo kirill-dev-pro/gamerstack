@@ -57,11 +57,44 @@
           <a class="button" href="#make">Get the prompt</a>
         </div>
         <div class="hero__floe" id="floe" data-part></div>
+        <div class="gamepad" id="gamepad">
+          <div class="gamepad__face">
+            <div class="gamepad__move" id="gamepad-move">
+              <svg
+                class="gamepad__cross"
+                id="gamepad-cross"
+                viewBox="0 0 120 120"
+                aria-hidden="true"
+              >
+                <path
+                  class="rim"
+                  d="M36 0h48a6 6 0 0 1 6 6v24h24a6 6 0 0 1 6 6v48a6 6 0 0 1-6 6H90v24a6 6 0 0 1-6 6H36a6 6 0 0 1-6-6V90H6a6 6 0 0 1-6-6V36a6 6 0 0 1 6-6h24V6a6 6 0 0 1 6-6z"
+                />
+                <g class="top">
+                  <path d="M38 7h44v31h31v44H82v31H38V82H7V38h31z" />
+                  <circle cx="60" cy="60" r="11" />
+                  <path class="up" d="M60 13l14 18H46z" />
+                  <path class="down" d="M60 107L46 89h28z" />
+                  <path class="left" d="M13 60l18-14v28z" />
+                  <path class="right" d="M107 60L89 74V46z" />
+                </g>
+              </svg>
+              <span>Move</span>
+            </div>
+            <div class="gamepad__you">
+              <canvas id="gamepad-you" aria-hidden="true"></canvas>
+              <span>You</span>
+            </div>
+            <button class="gamepad__charge" id="gamepad-charge" type="button">
+              <canvas id="gamepad-button" aria-hidden="true"></canvas>
+              <span>Charge</span>
+            </button>
+          </div>
+        </div>
         <p class="hero__hint">
-          The penguin with the arrow is you:
-          <span class="mouse">move the mouse, click to shove.</span>
-          <span class="touch">tap the ice to shove.</span>
-          The others in scarves are people on this page.
+          The penguin with the arrow is you. The others in scarves are people on
+          this page.
+          <span class="mouse">The mouse and the arrow keys work too.</span>
         </p>
       </section>
 

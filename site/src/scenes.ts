@@ -5,8 +5,18 @@ import type { Stage } from './stage.ts'
 
 import { Arena, RUNNER, Screen, YOU } from './arena.ts'
 import { drawCursors, ownCursor } from './cursors.ts'
-import { COLOR, Effects, igloo, match, onFloe, SCARVES, waves } from './draw.ts'
+import {
+  COLOR,
+  Effects,
+  igloo,
+  leader,
+  match,
+  onFloe,
+  SCARVES,
+  waves,
+} from './draw.ts'
 import { BODY, FLOE } from './game.ts'
+import { Gamepad } from './gamepad.ts'
 import { Live } from './live.ts'
 import { stage } from './stage.ts'
 
@@ -17,7 +27,8 @@ const seconds = (now: number) => now / 1000
 
 // ---------- the match behind the headline ----------
 
-export function hero() {
+/** `wake` starts a paused page: who presses the controller wants to play. */
+export function hero(wake: () => void) {
   const screen = new Screen(YOU, { delay: 0, jitter: 0 }, 60)
   const effects = new Effects()
   const canvas = document.querySelector<HTMLCanvasElement>('#hero-game')!
@@ -44,23 +55,32 @@ export function hero() {
     KeyA: [-1, 0],
     KeyD: [1, 0],
   }
-  const control = (): Move | null => {
-    if (keys.size > 0) touchedAt = performance.now()
+  const pad = new Gamepad((what) => {
+    touchedAt = performance.now()
+    target = null
+    if (what === 'charge') dash = true
+    wake()
+  })
+  const plug = document.querySelector<HTMLElement>('#gamepad')!
+  let doing: Move | null = null
+  const control = (): Move | null => (doing = decide())
+  const decide = (): Move | null => {
+    if (keys.size > 0 || pad.thumb || pad.held) touchedAt = performance.now()
     if (performance.now() - touchedAt > HANDS_MS) return null
     const { match } = live
     const me = match
       ? (match.state as State).penguins[match.me]
       : arena.state.penguins[YOU]
     if (!me) return null
-    const shove = dash
+    const shove = dash || pad.held
     dash = false
-    let dx = 0
-    let dy = 0
+    let dx = pad.thumb?.x ?? 0
+    let dy = pad.thumb?.y ?? 0
     for (const key of keys) {
       dx += DIRECTIONS[key]![0]
       dy += DIRECTIONS[key]![1]
     }
-    if (keys.size === 0 && target) {
+    if (keys.size === 0 && !pad.thumb && target) {
       dx = target.x - me.x - me.vx * 0.25
       dy = target.y - me.y - me.vy * 0.25
       const near = Math.hypot(dx, dy)
@@ -100,7 +120,11 @@ export function hero() {
   window.addEventListener('keydown', (event) => {
     if (!seen || !arena.running) return
     const element = event.target as HTMLElement
-    if (element.closest('input, textarea, button, a, [contenteditable]')) return
+    if (
+      element.closest('input, textarea, button, a, [contenteditable]') &&
+      !element.closest('#gamepad')
+    )
+      return
     if (event.metaKey || event.ctrlKey || event.altKey) return
     // Arrows scroll the page until the game has been touched.
     const arrows = event.code.startsWith('Arrow') || event.code === 'Space'
@@ -148,7 +172,9 @@ export function hero() {
         top: said.top - own.top - 10,
         bottom: said.bottom - own.top + 10,
       })
+      cable(ctx, view, own, plug.getBoundingClientRect())
       match(ctx, view, state, t, { me, marker: true, effects })
+      pad.show(state.penguins[me], leader(state) === me, doing)
     },
     (visible) => {
       seen = visible
@@ -156,6 +182,19 @@ export function hero() {
       else arena.hide(screen)
     },
   )
+}
+
+/** The controller is plugged into the ice. */
+function cable(ctx: Ctx, view: View, own: DOMRect, plug: DOMRect) {
+  const x = plug.left - own.left + plug.width * 0.5
+  const y = plug.top - own.top + 6
+  ctx.strokeStyle = COLOR.ink
+  ctx.lineWidth = 9
+  ctx.lineCap = 'round'
+  ctx.beginPath()
+  ctx.moveTo(x, y)
+  ctx.bezierCurveTo(x, y - 60, x + 90, y - 20, view.x + 60, view.y)
+  ctx.stroke()
 }
 
 /** Runs with every frame, wherever on the page the reader is. */

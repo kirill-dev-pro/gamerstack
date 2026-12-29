@@ -15,7 +15,7 @@ const COMPANY = 6
 export const COLORS = 12
 
 const COLD_SECONDS = 2.2
-const DASH_EVERY = 1.3
+export const DASH_EVERY = 1.3
 /** Who does nothing for this long is played by the computer. */
 const IDLE_SECONDS = 3
 const CURSOR_SECONDS = 20

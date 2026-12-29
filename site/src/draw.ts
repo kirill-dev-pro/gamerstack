@@ -310,7 +310,7 @@ export class Effects {
   }
 }
 
-const scarfOf = (p: Penguin) =>
+export const scarfOf = (p: Penguin) =>
   p.scarf === null ? null : SCARVES[p.scarf % SCARVES.length]!
 /** So that they do not all bob and step together. */
 const phase = (p: Penguin) => (p.scarf ?? p.pushed + 5) * 0.9
@@ -388,7 +388,13 @@ export function match(
   effects?.draw(ctx, view, t)
 }
 
-function marker(ctx: Ctx, x: number, y: number, scale: number, t: number) {
+export function marker(
+  ctx: Ctx,
+  x: number,
+  y: number,
+  scale: number,
+  t: number,
+) {
   const top = y - (100 + Math.sin(t * 5) * 6) * scale
   ctx.fillStyle = COLOR.beak
   ctx.beginPath()
