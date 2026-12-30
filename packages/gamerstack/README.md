@@ -260,7 +260,10 @@ export const game = gamerstack({ rooms, achievements: { firstWin } })
 - `client.visit()` tells the page the name, the picture and the language; it is
   null anywhere else.
 
-The server needs `OPENVAPOR_KEY`, which OpenVapor gives out for each game.
+There is no key to ask for: the server signs with one made from its secret, and
+OpenVapor reads the public half at the address of the game, `/_gamer/platform`.
+`bunx gamerstack publish https://my.game` brings the game there; what the library
+shows is `about` in `gamerstack({ about })`.
 
 ## A page somewhere else
 
@@ -302,7 +305,6 @@ yourself.
 | `GAMERSTACK_RELEASE`                  | Names this version in reconnect addresses.                       |
 | `GAMERSTACK_STATUS_TOKEN`             | Opens `/_gamer/status` to `Authorization: Bearer`.               |
 | `BUNDERHOST_TELEMETRY_URL`, `_TOKEN`  | Set by Bunderhost. Errors, players and tick timing are reported. |
-| `OPENVAPOR_KEY`                       | Accounts and achievements of OpenVapor.                          |
 | `GAMERSTACK_DRAIN_SECONDS`            | How long matches may finish after `SIGTERM`. Default 1800.       |
 
 `GET /api/health` answers when the server is up, and `/api/readiness` says which

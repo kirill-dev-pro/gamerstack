@@ -4,6 +4,7 @@ export {
   leaderboard,
   playerData,
   room,
+  type About,
   type Achievement,
   type AnyRoom,
   type Game,

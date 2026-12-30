@@ -9,6 +9,7 @@ import type { Game } from './game.ts'
 import { BLUEPRINT_FILE, gameBlueprint, renderBlueprint } from './blueprint.ts'
 import { runBots } from './bots.ts'
 import { createGame, installSkills } from './create.ts'
+import { publish } from './publish.ts'
 import { serveGame } from './server.ts'
 
 const HELP = `gamerstack <command>
@@ -19,6 +20,7 @@ const HELP = `gamerstack <command>
   build    Build the client into dist/client and write gamerstack.blueprint.yaml
   blueprint [--check]  Write the file the host reads, or say whether it is current
   start    Serve the built game on PORT (default 3000)
+  publish <address>    Bring the game that is online there into the library openvapor.app
   bots     Fill a server with bots: --url, --room, --rooms 10, --players 16, --seconds 30
 
 The game is src/game.ts and exports \`game\`; bots are src/bots.ts, its default export.
@@ -102,14 +104,7 @@ async function serve(development: boolean): Promise<void> {
     ...(env.GAMERSTACK_STATUS_TOKEN
       ? { statusToken: env.GAMERSTACK_STATUS_TOKEN }
       : {}),
-    ...(env.OPENVAPOR_KEY
-      ? {
-          platform: {
-            key: env.OPENVAPOR_KEY,
-            ...(env.OPENVAPOR_URL ? { url: env.OPENVAPOR_URL } : {}),
-          },
-        }
-      : {}),
+    ...(env.OPENVAPOR_URL ? { platform: { url: env.OPENVAPOR_URL } } : {}),
     ...(env.DATABASE_URL
       ? {
           database: {
@@ -275,6 +270,16 @@ async function skills(): Promise<void> {
   )
 }
 
+async function toLibrary(): Promise<void> {
+  try {
+    const url = process.env.OPENVAPOR_URL
+    const said = await publish(positionals[1] ?? '', url || undefined)
+    console.log(`[gamerstack] ${said}`)
+  } catch (error) {
+    fail((error as Error).message)
+  }
+}
+
 const command = positionals[0]
 if (values.help || !command) console.log(HELP)
 else if (command === 'new') await create()
@@ -288,5 +293,6 @@ else if (command === 'build') {
 } else if (command === 'blueprint') {
   await blueprint(values.check)
   process.exit(0)
-} else if (command === 'bots') await bots()
+} else if (command === 'publish') await toLibrary()
+else if (command === 'bots') await bots()
 else fail(`unknown command "${command}"\n\n${HELP}`)

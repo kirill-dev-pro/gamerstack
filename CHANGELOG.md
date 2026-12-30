@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.6.0] - 2026-12-30
+
+- `OPENVAPOR_KEY` is gone, nobody hands out keys any more. The server signs what it
+  tells OpenVapor with a key made from its secret, and shows the public half and
+  the list of achievements at `/_gamer/platform`. A ticket of a player names the
+  address of the game it is for, and is good at no other.
+- `gamerstack publish <address>` and `gamerstack({ about })`: a game that is online
+  goes into the library of OpenVapor, once somebody there has looked at it.
+- The server asks OpenVapor for nothing until one of its players comes.
+
 ## [0.5.0] - 2026-12-30
 
 - Accounts and achievements of [OpenVapor](https://openvapor.app), a library of

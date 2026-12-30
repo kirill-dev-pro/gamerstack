@@ -63,9 +63,44 @@ if (visit) {
 - `match.on('award', ({ title }) => …)` if the game wants to celebrate too;
   OpenVapor shows a note of its own.
 
-## The key
+## Into the library
 
-The person adds the game on https://openvapor.app/add. Its admin connects the
-server and gives them a key. It goes into the environment of the game's server
-as `OPENVAPOR_KEY`, and never into the code or the page. Without the key everybody
-is a guest.
+Nothing is set up: no key, no variable, no account. The game says what it is at
+its own address, and OpenVapor reads it there. So write that down once:
+
+```ts
+export const game = gamerstack({
+  rooms: { arena },
+  achievements: { firstWin },
+  about: {
+    title: 'Coin Rush',
+    tagline: { en: 'Sixty seconds of greed', ru: 'Минута жадности' }, // 10 to 120 letters
+    description: { en: '…', ru: '…' }, // 30 to 1500: what one does in it
+    genres: [{ en: 'Arcade', ru: 'Аркады' }], // one to three
+    developer: 'Anna',
+    pictures: ['/cover.png', '/match.png'], // in public/, 16:9, the first is the cover
+  },
+})
+```
+
+- OpenVapor is in Russian: give the texts a `ru`.
+- Take the pictures from the real game, 1280 by 720, without a browser around it.
+- The genres there: RPG, Аркады, Гонки, Карточные, Мультиплеер, Песочницы,
+  Платформеры, Симуляторы, Стратегии, Шутеры, Экшен.
+
+Put the game online, then ask the person whether it may go into the library, and:
+
+```sh
+bunx gamerstack publish https://coin-rush.example
+```
+
+A person at OpenVapor looks at each game before others see it. Run the same
+command again to hear the answer: waiting, published with its address, or turned
+down with the reason. After a rejection put a better version online and run it
+again.
+
+New achievements appear by themselves some minutes after the version with them is
+online. Texts and pictures of a published game do not change by themselves.
+
+`GAMERSTACK_SECRET` has to stay the same between versions, as Bunderhost keeps it.
+In a copy of OpenVapor on another address the game's server needs `OPENVAPOR_URL`.

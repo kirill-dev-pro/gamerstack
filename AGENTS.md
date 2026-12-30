@@ -27,9 +27,10 @@ and its milestones are in the Bunderhost repository,
   row in `gamer_rooms` is a room nobody holds: whoever wakes it deletes the row,
   so two versions of a game never run the same room.
 - `platform.ts` (server) and `visit.ts` (browser) — OpenVapor: tickets, awards and
-  the messages between a framed page and the site around it. The other half is in
-  the repository `opensteam`, `src/server/platform.ts` and `src/app/visits.ts`: change
-  both together.
+  the messages between a framed page and the site around it. Each side reads the
+  other's public key at its address. The other half is in the repository `opensteam`,
+  `src/server/gameservers.ts` and `src/app/visits.ts`: change both together.
+- `publish.ts` — `gamerstack publish`: tells OpenVapor where a game is.
 - `create.ts` — `gamerstack new` and `gamerstack skills`.
 
 `packages/gamerstack/skills/gamerstack` is what agents of game authors read, and

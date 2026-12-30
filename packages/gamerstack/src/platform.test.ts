@@ -6,13 +6,24 @@ import type { ToPlatform } from './visit.ts'
 
 import { connect } from './client.ts'
 import { achievement, gamerstack, room } from './index.ts'
-import { readTicket, writeTicket } from './platform.ts'
+import {
+  privateKeyOf,
+  publicKeyOf,
+  readTicket,
+  unseal,
+  writeTicket,
+} from './platform.ts'
+import { publish } from './publish.ts'
 import { serveGame } from './server.ts'
 import { testRoom } from './testing.ts'
 
-const KEY = 'gk_test'
+const KEY = privateKeyOf('the secret of the library', 'ticket')
+const STRANGER = privateKeyOf('another secret', 'ticket')
 const PAGE = 'https://library.example/game/field'
 const anna = { id: 'user_anna', name: 'Anna', game: 'field' }
+/** A ticket for Anna and the game at this address. */
+const ticketFor = (address: string, key = KEY) =>
+  writeTicket(key, { ...anna, server: address }, Date.now() + 60_000)
 
 const first = achievement({
   title: { en: 'First step', ru: 'Первый шаг' },
@@ -47,19 +58,32 @@ async function until<T>(read: () => T): Promise<NonNullable<T>> {
   }
 }
 
-/** OpenVapor's side: keeps who has what. `down`: how often it fails first. */
+/**
+ * OpenVapor's side: reads the key of the game at its address and keeps who has
+ * what. `down`: how often it fails first.
+ */
 function library(down = 0) {
-  const calls: { path: string; key: string | null; body: any }[] = []
+  const calls: { path: string; body: any }[] = []
   const owned = new Set<string>()
   const server = Bun.serve({
     port: 0,
     async fetch(request) {
-      if (down-- > 0) return new Response('restarting', { status: 503 })
-      const body: any = await request.json()
       const path = new URL(request.url).pathname
-      calls.push({ path, key: request.headers.get('authorization'), body })
+      if (path === '/api/platform/key')
+        return Response.json({ key: publicKeyOf(KEY) })
+      if (down-- > 0) return new Response('restarting', { status: 503 })
+      const { token } = (await request.json()) as { token: string }
+      const { iss } = JSON.parse(
+        Buffer.from(token.split('.')[1]!, 'base64url').toString(),
+      )
+      const card: any = await (
+        await fetch(new URL('/_gamer/platform', iss))
+      ).json()
+      const body: any = unseal(card.key, 'awards1', token)
+      if (!body) return new Response('not yours', { status: 401 })
+      calls.push({ path, body })
       const fresh: number[] = []
-      for (const [i, award] of (body.awards ?? []).entries()) {
+      for (const [i, award] of body.awards.entries()) {
         const key = JSON.stringify(award)
         if (!owned.has(key)) fresh.push(i)
         owned.add(key)
@@ -75,7 +99,7 @@ async function serve(platformUrl: string, onError?: (error: unknown) => void) {
   const server: GameServer = await serveGame(game, {
     port: 0,
     secret: 'test',
-    platform: { key: KEY, url: platformUrl },
+    platform: { url: platformUrl },
     onError: onError ?? (() => {}),
   })
   cleanups.push(() => server.stop())
@@ -107,23 +131,36 @@ function framed(answer: object) {
   return told
 }
 
-test('a ticket is good for its key, its time and nothing else', () => {
+test('a ticket is good for its key, its time, its game and nothing else', () => {
   const soon = Date.now() + 60_000
-  const ticket = writeTicket(KEY, anna, soon)
-  expect(readTicket(KEY, ticket)).toEqual(anna)
-  expect(readTicket('gk_other', ticket)).toBeNull()
-  expect(readTicket(KEY, ticket, soon + 1_000)).toBeNull()
+  const account = { ...anna, server: 'https://field.example' }
+  const ticket = writeTicket(KEY, account, soon)
+  const mine = publicKeyOf(KEY)
+  const read = (ticket: unknown, host: string | null = 'field.example') =>
+    readTicket(mine, ticket, host)
+  expect(read(ticket)).toEqual(account)
+  expect(readTicket(publicKeyOf(STRANGER), ticket, 'field.example')).toBeNull()
+  expect(readTicket(mine, ticket, 'field.example', soon + 1_000)).toBeNull()
+  // Another game that got it cannot use it here, and the other way round.
+  expect(read(ticket, 'other.example')).toBeNull()
+  expect(read(ticket, null)).toBeNull()
   const [version, , signature] = ticket.split('.')
-  const payload = Buffer.from('{"sub":"user_boris","exp":9e9}')
+  const payload = Buffer.from(
+    '{"sub":"user_boris","game":"field","aud":"https://field.example","exp":9e9}',
+  )
   const forged = [version, payload.toString('base64url'), signature].join('.')
-  for (const bad of [forged, `${ticket}x`, '', '1..', null, 7, 'a.b.c'])
-    expect(readTicket(KEY, bad)).toBeNull()
+  for (const bad of [forged, `${ticket}x`, '', 'ticket2..', null, 7, 'a.b.c'])
+    expect(read(bad)).toBeNull()
+  // The key of awards is another one, and stays when the version changes.
+  const key = () => publicKeyOf(privateKeyOf('test', 'openvapor'))
+  expect(key()).toBe(key())
+  expect(key()).not.toBe(publicKeyOf(privateKeyOf('test', 'ticket')))
 })
 
 test('somebody from OpenVapor plays under their name and earns once', async () => {
   const { url, calls } = library()
   const server = await serve(url)
-  const ticket = writeTicket(KEY, anna, Date.now() + 60_000)
+  const ticket = ticketFor(server.url.origin)
   const told = framed({ ticket, player: { name: 'Anna', image: null } })
   const client = connect<typeof game>({
     url: server.url.href,
@@ -144,16 +181,15 @@ test('somebody from OpenVapor plays under their name and earns once', async () =
   match.send({ which: 'first' })
   await until(() => heard.length)
   expect(told.at(-1)).toEqual({ openvapor: 1, t: 'award', id: 'first' })
-  // The list came first, with every language of it.
-  expect(calls.map(({ path }) => path)).toEqual([
-    '/api/platform/achievements',
-    '/api/platform/awards',
-  ])
-  expect(calls[0]).toMatchObject({
-    key: `Bearer ${KEY}`,
-    body: { achievements: [{ id: 'first', title: { ru: 'Первый шаг' } }] },
+  // The list is at the address of the game, with every language of it.
+  const card = await fetch(new URL('/_gamer/platform', server.url))
+  expect(await card.json()).toMatchObject({
+    gamerstack: 1,
+    achievements: [{ id: 'first', title: { ru: 'Первый шаг' } }],
+    about: null,
   })
-  expect(calls[1]!.body.awards).toEqual([
+  expect(calls).toHaveLength(1)
+  expect(calls[0]!.body.awards).toEqual([
     { player: 'user_anna', game: 'field', achievement: 'first' },
   ])
 
@@ -196,7 +232,7 @@ test('a guest and a forged ticket earn nothing', async () => {
   const { url, calls } = library()
   const errors: unknown[] = []
   const server = await serve(url, (error) => errors.push(error))
-  framed({ ticket: writeTicket('gk_other', anna, Date.now() + 60_000) })
+  framed({ ticket: ticketFor(server.url.origin, STRANGER) })
   const client = connect<typeof game>({
     url: server.url.href,
     platform: PAGE,
@@ -209,9 +245,8 @@ test('a guest and a forged ticket earn nothing', async () => {
   match.send({ which: 'stranger' })
   await until(() => errors.length)
   expect(String(errors[0])).toContain('achievements')
-  await until(() => calls.length)
   await Bun.sleep(300)
-  expect(calls.map(({ path }) => path)).toEqual(['/api/platform/achievements'])
+  expect(calls).toEqual([])
   match.leave()
 })
 
@@ -219,7 +254,7 @@ test('what OpenVapor did not hear is told again', async () => {
   const { url, calls } = library(1)
   const errors: unknown[] = []
   const server = await serve(url, (error) => errors.push(error))
-  const ticket = writeTicket(KEY, anna, Date.now() + 60_000)
+  const ticket = ticketFor(server.url.origin)
   framed({ ticket })
   const client = connect<typeof game>({ url: server.url.href, platform: PAGE })
   const match = await client.join('field')
@@ -246,4 +281,73 @@ test('an achievement needs words and a room that exists', () => {
   expect(() =>
     gamerstack({ rooms: { field }, achievements: { lost } }),
   ).toThrow('nowhere')
+})
+
+test('nobody from OpenVapor: it is never asked for anything', async () => {
+  let asked = 0
+  const quiet = Bun.serve({ port: 0, fetch: () => (asked++, new Response()) })
+  cleanups.push(() => quiet.stop(true))
+  const server = await serve(quiet.url.href)
+  const match = await connect<typeof game>({ url: server.url.href }).join(
+    'field',
+  )
+  match.send({ which: 'first' })
+  await Bun.sleep(300)
+  match.leave()
+  expect(asked).toBe(0)
+})
+
+test('OpenVapor is away: the player joins as a guest', async () => {
+  const server = await serve('http://localhost:1')
+  framed({ ticket: ticketFor(server.url.origin) })
+  const client = connect<typeof game>({
+    url: server.url.href,
+    platform: PAGE,
+    name: 'Guest',
+  })
+  const match = await client.join('field')
+  expect(Object.values(match.state.names)).toEqual(['Guest'])
+  match.leave()
+})
+
+test('publish tells what is missing, and then where the game is', async () => {
+  const about = {
+    title: 'Field',
+    tagline: 'A field to walk on',
+    description: 'You walk on a field.',
+    genres: ['Arcade'],
+    developer: 'Me',
+    pictures: ['/cover.png'],
+  }
+  let answer = Response.json({ state: 'waiting', url: null, reason: null })
+  const sent: unknown[] = []
+  const shelf = Bun.serve({
+    port: 0,
+    async fetch(request) {
+      sent.push(await request.json())
+      return answer
+    },
+  })
+  cleanups.push(() => shelf.stop(true))
+  const tell = (address: string) => publish(address, shelf.url.href)
+  await expect(tell('')).rejects.toThrow('where the game is')
+  await expect(tell('http://localhost:1')).rejects.toThrow('does not answer')
+  const plain = await serve(shelf.url.href)
+  await expect(tell(plain.url.href)).rejects.toThrow('about:')
+  const told = await serveGame(
+    gamerstack({ rooms: { field }, achievements: { first }, about }),
+    { port: 0, secret: 'test' },
+  )
+  cleanups.push(() => told.stop())
+  expect(await tell(told.url.href)).toContain('look at it')
+  expect(sent).toEqual([{ url: told.url.href }])
+  answer = Response.json({ state: 'published', url: PAGE, reason: null })
+  expect(await tell(told.url.href)).toContain(PAGE)
+  answer = Response.json({ state: 'rejected', url: null, reason: 'Too small' })
+  expect(await tell(told.url.href)).toContain('Too small')
+  answer = Response.json({ error: 'Too many wait' }, { status: 429 })
+  await expect(tell(told.url.href)).rejects.toThrow('Too many wait')
+  expect(() =>
+    gamerstack({ rooms: { field }, about: { ...about, genres: [] } }),
+  ).toThrow('genres')
 })

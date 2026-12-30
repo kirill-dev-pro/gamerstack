@@ -28,6 +28,8 @@ export type Connection = {
   /** False when the client reads slower than it is sent to. */
   send(json: string): boolean
   close(code: number, reason: string): void
+  /** The host name the page has connected to. */
+  host?: string | null
 }
 
 export type HostLimits = {
@@ -257,7 +259,8 @@ export class GameHost {
       if (hello.v !== PROTOCOL_VERSION)
         throw new Refused('bad_request', 'This page is out of date: reload it.')
       const { secret, platform } = this.options
-      const account = platform?.verify(hello.ticket) ?? null
+      const account =
+        (await platform?.verify(hello.ticket, connection.host ?? null)) ?? null
       const id = account
         ? accountPlayerId(secret, account.id)
         : (readToken(secret, hello.token) ?? newPlayerId())

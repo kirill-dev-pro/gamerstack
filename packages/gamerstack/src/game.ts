@@ -88,6 +88,21 @@ export function achievement(options: {
   })
 }
 
+/** What OpenVapor shows of the game, for `gamerstack publish`. */
+export type About = {
+  readonly title: Text
+  /** One line below the title. */
+  readonly tagline: Text
+  /** What one does in it; two to five sentences. */
+  readonly description: Text
+  /** One to three, such as `['RPG', 'Multiplayer']`. */
+  readonly genres: readonly Text[]
+  /** Who made it. */
+  readonly developer: string
+  /** Pictures in `public/`, 16:9; the first is the cover: `/cover.png`. */
+  readonly pictures: readonly string[]
+}
+
 /** What handlers use besides the state. */
 export type Room = {
   readonly id: string
@@ -214,6 +229,7 @@ export type Game<
   // oxlint-disable-next-line typescript/no-explicit-any
   readonly data: Record<string, PlayerData<any>>
   readonly achievements: Readonly<Record<string, Achievement>>
+  readonly about: About | null
   readonly origins: readonly string[]
 }
 
@@ -229,11 +245,13 @@ export function gamerstack<
   // oxlint-disable-next-line typescript/no-explicit-any
   data?: Record<string, PlayerData<any>>
   achievements?: Record<string, Achievement>
+  /** For the library of OpenVapor; see `gamerstack publish`. */
+  about?: About
   /** Pages on other addresses that may play: `['https://my.site']`. */
   origins?: string[]
 }): Game<R, L> {
   const { rooms, leaderboards = {} as L, data = {}, origins = [] } = options
-  const { achievements = {} } = options
+  const { achievements = {}, about = null } = options
   if (Object.keys(rooms).length === 0)
     throw new Error('[gamerstack] a game needs at least one room')
   for (const name of [rooms, leaderboards, data, achievements].flatMap(
@@ -253,7 +271,16 @@ export function gamerstack<
       throw new Error(
         `[gamerstack] "${origin}" is not an origin: write https://my.site, without a path`,
       )
-  return { rooms, leaderboards, data, achievements, origins }
+  if (about) {
+    if (about.genres.length < 1 || about.genres.length > 3)
+      throw new Error('[gamerstack] `about` needs one to three genres')
+    for (const picture of about.pictures)
+      if (!picture.startsWith('/'))
+        throw new Error(
+          `[gamerstack] "${picture}" in \`about\` is not a path like /cover.png`,
+        )
+  }
+  return { rooms, leaderboards, data, achievements, about, origins }
 }
 
 export type RoomState<D> =

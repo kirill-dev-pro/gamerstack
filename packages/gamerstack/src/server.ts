@@ -12,7 +12,7 @@ import type { HistogramSnapshot } from './stats.ts'
 
 import { GameHost } from './host.ts'
 import { LibsqlStore } from './libsql-store.ts'
-import { cardsOf, Platform, type PlatformConfig } from './platform.ts'
+import { Platform, type PlatformConfig } from './platform.ts'
 import { CLOSE } from './protocol.ts'
 import { keepsAnything, Records } from './records.ts'
 import { startTelemetry, type TelemetryConfig } from './telemetry.ts'
@@ -37,8 +37,11 @@ export type ServeOptions = {
   network?: { lagMs: number; jitterMs: number }
   limits?: Partial<HostLimits>
   watchdog?: boolean
-  /** OpenVapor: its players are known here, and get their achievements. */
-  platform?: PlatformConfig
+  /**
+   * OpenVapor: its players are known here, and get their achievements. On by
+   * default; it is asked for nothing until one of them comes.
+   */
+  platform?: PlatformConfig | false
   /** Where Bunderhost takes reports. */
   telemetry?: Omit<TelemetryConfig, 'release'>
   onError?: (error: unknown, where: string) => void
@@ -78,6 +81,7 @@ type SocketData = {
   session: Session | null
   helloTimer: ReturnType<typeof setTimeout> | null
   deliver: (text: string) => void
+  host: string | null
 }
 
 const SOCKET_PATH = /^\/_gamer\/(?:[\w-]{1,64}\/)?ws$/
@@ -126,11 +130,12 @@ export async function serveGame(
   }
 
   const records = await openRecords(game, options, production, report)
-  const platform = options.platform
-    ? new Platform(options.platform, cardsOf(game.achievements), (error) =>
-        report(error, 'platform'),
-      )
-    : null
+  const platform =
+    options.platform === false
+      ? null
+      : new Platform(secret, game, options.platform, (error) =>
+          report(error, 'platform'),
+        )
   const host = new GameHost({
     game,
     platform,
@@ -260,6 +265,7 @@ export async function serveGame(
           session: null,
           helloTimer: null,
           deliver: () => {},
+          host: request.headers.get('host'),
         }
         return bun.upgrade(request, { data })
           ? undefined
@@ -272,6 +278,10 @@ export async function serveGame(
         })
       if (url.pathname === '/api/health') return Response.json({ ok: true })
       if (url.pathname === '/api/readiness') return readiness()
+      if (platform && url.pathname === '/_gamer/platform')
+        return Response.json(platform.card, {
+          headers: { 'cache-control': 'no-store' },
+        })
       if (url.pathname === '/_gamer/status')
         return mayReadStatus(request)
           ? Response.json(status())
@@ -315,6 +325,7 @@ export async function serveGame(
           (json) => ws.send(json, json.length >= COMPRESS_FROM) > 0,
         )
         const session = host.connect({
+          host: ws.data.host,
           send: out,
           close: (code, reason) =>
             lagged(options.network, () => (ws.close(code, reason), true))(''),
