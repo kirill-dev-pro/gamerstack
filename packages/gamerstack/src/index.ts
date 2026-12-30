@@ -1,8 +1,10 @@
 export {
+  achievement,
   gamerstack,
   leaderboard,
   playerData,
   room,
+  type Achievement,
   type AnyRoom,
   type Game,
   type Leaderboard,
@@ -14,6 +16,7 @@ export {
   type RoomInput,
   type RoomState,
   type RoomView,
+  type Text,
 } from './game.ts'
 export { nearby } from './nearby.ts'
 export type { Interpolate, InterpolationMode } from './interpolation.ts'

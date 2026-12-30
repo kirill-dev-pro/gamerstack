@@ -1,7 +1,13 @@
 // A room without a network, a clock or a database: the test advances it.
 import type { StandardSchemaV1 } from '@standard-schema/spec'
 
-import type { Leaderboard, Player, PlayerData, RoomDefinition } from './game.ts'
+import type {
+  Achievement,
+  Leaderboard,
+  Player,
+  PlayerData,
+  RoomDefinition,
+} from './game.ts'
 import type { EndReason, ServerFrame } from './protocol.ts'
 
 import { mergeScore } from './records.ts'
@@ -37,6 +43,8 @@ export type TestRoom<
   viewOf(player: Player): V
   scoreOf(board: Leaderboard, player: Player): number | undefined
   dataOf<T>(data: PlayerData<T>, player: Player): T
+  /** What the player was given with `room.award()`, in this order. */
+  awardsOf(player: Player): Achievement[]
 }
 
 /** Errors in handlers are thrown here, not reported and survived. */
@@ -52,6 +60,7 @@ export function testRoom<
   const events: TestRoom<S, I, H, V>['events'] = []
   const scores = new Map<Leaderboard, Map<string, number>>()
   const saved = new Map<PlayerData, Map<string, string>>()
+  const awards = new Map<string, Set<Achievement>>()
   const states = new Map<string, object>()
   let ended: EndReason | null = null
   let failure: { error: unknown } | null = null
@@ -73,6 +82,10 @@ export function testRoom<
           for (const message of Array.isArray(frame) ? frame : [frame])
             if (message.t === 'f') states.set(playerId, message.s)
           return true
+        },
+        award(playerId, achievement) {
+          const own = awards.get(playerId) ?? new Set()
+          awards.set(playerId, own.add(achievement))
         },
         event: (to, event, data) => void events.push({ to, event, data }),
         ended: (reason) => void (ended = reason),
@@ -170,5 +183,6 @@ export function testRoom<
     },
     scoreOf: (board, player) => scores.get(board)?.get(player.id),
     dataOf: (data, player) => dataOf(data, player.id),
+    awardsOf: (player) => [...(awards.get(player.id) ?? [])],
   }
 }

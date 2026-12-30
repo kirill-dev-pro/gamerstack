@@ -9,6 +9,7 @@ import type { GameServer, ServeOptions } from './server.ts'
 import { runBots } from './bots.ts'
 import { connect } from './client.ts'
 import { gamerstack, leaderboard, playerData, room } from './index.ts'
+import { PROTOCOL_VERSION } from './protocol.ts'
 import { MemoryStore, periodBoard } from './records.ts'
 import { serveGame } from './server.ts'
 
@@ -409,7 +410,11 @@ test('states travel compressed', async () => {
       port,
       socket: { data: (_, data) => void (bytes += data.length) },
     })
-    const hello = JSON.stringify({ t: 'hello', v: 3, room: 'field' })
+    const hello = JSON.stringify({
+      t: 'hello',
+      v: PROTOCOL_VERSION,
+      room: 'field',
+    })
     socket.write(
       `GET /_gamer/ws HTTP/1.1\r\nHost: x\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n${extensions}\r\n`,
     )

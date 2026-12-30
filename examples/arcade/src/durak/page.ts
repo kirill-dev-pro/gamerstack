@@ -1,6 +1,7 @@
 import { Shell } from '../shell'
 import { tone } from '../sound'
-import { Table } from './table'
+import { say } from '../words'
+import { nameIn, Table } from './table'
 
 export function play(root: HTMLElement): void {
   const table = new Table(root, (move) => shell.match?.send(move))
@@ -12,8 +13,8 @@ export function play(root: HTMLElement): void {
         state.phase !== 'over'
           ? ''
           : state.fool === me
-            ? 'You are the durak!'
-            : state.news,
+            ? say().youAreDurak
+            : say().news[state.news.what](nameIn(state, state.news.who)),
       )
     }
     match.on('state', show)

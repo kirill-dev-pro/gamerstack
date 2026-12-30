@@ -2,10 +2,10 @@ import type { State } from './game'
 
 import { colorOf, picture, Shell, Steering, type Match } from '../shell'
 import { tone } from '../sound'
+import { nameOf, say } from '../words'
 import { Kitchen } from './draw'
 import { LAPS } from './world'
 
-const PLACES = ['', '1st', '2nd', '3rd', '4th', '5th', '6th']
 const nobody: State = { phase: 'ready', left: 0, cars: {} }
 
 export function play(root: HTMLElement): void {
@@ -54,7 +54,7 @@ export function play(root: HTMLElement): void {
       Object.entries(cars)
         .sort(([, a], [, b]) => a.place - b.place)
         .map(([id, car]) => ({
-          name: car.name,
+          name: nameOf(car),
           value: car.finished ? '🏁' : `${Math.max(1, car.lap)}/${LAPS}`,
           color: colorOf(car.color),
           me: id === match!.me,
@@ -68,10 +68,10 @@ export function play(root: HTMLElement): void {
         ? String(left || '')
         : phase === 'done'
           ? own?.place === 1
-            ? 'You win!'
-            : `${winner?.name} wins, you are ${PLACES[own?.place ?? 6]}`
+            ? say().win
+            : say().lose(winner ? nameOf(winner) : '', own?.place ?? 6)
           : own?.finished
-            ? `${PLACES[own.place]}!`
+            ? say().place(own.place)
             : '',
     )
   }, 100)

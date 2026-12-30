@@ -56,6 +56,14 @@ a {
   min-height: 420px;
   background: #0b1b40;
 }
+.framed .top,
+.framed article {
+  display: none;
+}
+.framed #game {
+  height: 100svh;
+  min-height: 0;
+}
 article {
   max-width: 780px;
   margin: 0 auto;

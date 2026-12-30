@@ -95,6 +95,11 @@ To try the built game, run
 plain `kill` lets running matches finish first and keeps the port for up to 30
 minutes, and a second start then fails with `EADDRINUSE`.
 
+## Accounts and achievements
+
+To put the game into the library of OpenVapor, where players have friends and
+collect achievements, read [OpenVapor](references/openvapor.md).
+
 ## Rules that hold everywhere
 
 - The page sends what the player **wants** (a direction, a card to play). The

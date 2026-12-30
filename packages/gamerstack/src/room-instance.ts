@@ -1,6 +1,13 @@
 // A running room without a network, a database or a clock of its own: whoever
 // owns it calls `step()`. The server and `gamerstack/testing` run the same one.
-import type { AnyRoom, Leaderboard, Player, PlayerData, Room } from './game.ts'
+import type {
+  Achievement,
+  AnyRoom,
+  Leaderboard,
+  Player,
+  PlayerData,
+  Room,
+} from './game.ts'
 import type { EndReason, PlayerInfo, ServerMessage } from './protocol.ts'
 
 import { advance, cloneState } from './patch.ts'
@@ -19,6 +26,8 @@ export type RoomSink = {
   kick(playerId: string): void
   /** Sees every `room.send()`; the message itself goes through `send`. */
   event?(to: string, event: string, data: unknown): void
+  /** `room.award()`. Throws for one the game does not register. */
+  award?(playerId: string, achievement: Achievement): void
   ended(reason: EndReason): void
   error(error: unknown, where: string): void
 }
@@ -179,6 +188,11 @@ export class RoomInstance {
         if (!Number.isFinite(value))
           throw new TypeError(`[gamerstack] ${value} is not a score`)
         this.#recordsOf(player).score(board, value)
+      },
+      award: (achievement, player) => {
+        // Of somebody who has been here, as with a score.
+        this.#recordsOf(player)
+        this.#sink.award?.(player.id, achievement)
       },
       load: (data, player) => this.#recordsOf(player).load(data),
       save: (data, player, value) => this.#recordsOf(player).save(data, value),

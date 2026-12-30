@@ -1,6 +1,7 @@
 import type { Snake, State } from './game'
 
 import { colorOf } from '../shell'
+import { nameOf } from '../words'
 import { GAP, GARDEN, shown, WIDTH } from './world'
 
 type Ctx = CanvasRenderingContext2D
@@ -176,7 +177,7 @@ function head(ctx: Ctx, snake: Snake, mine: boolean) {
   ctx.font = '700 17px system-ui, sans-serif'
   ctx.textAlign = 'center'
   ctx.fillStyle = mine ? '#fff' : '#0b3d1d'
-  const label = mine ? shown(snake.length) : snake.name
+  const label = mine ? shown(snake.length) : nameOf(snake)
   ctx.fillText(String(label), 0, -30)
   ctx.rotate(snake.dir)
   ctx.strokeStyle = '#d3122a'

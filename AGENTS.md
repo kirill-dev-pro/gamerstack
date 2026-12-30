@@ -26,6 +26,10 @@ and its milestones are in the Bunderhost repository,
 - `records.ts`, `libsql-store.ts` — saves, leaderboards and rooms that sleep. A
   row in `gamer_rooms` is a room nobody holds: whoever wakes it deletes the row,
   so two versions of a game never run the same room.
+- `platform.ts` (server) and `visit.ts` (browser) — OpenVapor: tickets, awards and
+  the messages between a framed page and the site around it. The other half is in
+  the repository `opensteam`, `src/server/platform.ts` and `src/app/visits.ts`: change
+  both together.
 - `create.ts` — `gamerstack new` and `gamerstack skills`.
 
 `packages/gamerstack/skills/gamerstack` is what agents of game authors read, and

@@ -1,8 +1,9 @@
 // Small cars race on a kitchen table. There are always six: who comes in the
 // middle of a race drives on with a car of the computer.
-import { leaderboard, room, type Room } from 'gamerstack'
+import { leaderboard, room, type Player, type Room } from 'gamerstack'
 import * as v from 'valibot'
 
+import { career, raceAwards } from '../awards'
 import {
   CAR,
   HALF,
@@ -50,6 +51,10 @@ type Wheel = {
   back: number
   lost: number
   lapTime: number
+  /** Of this race: driven by one from the start, falls, was it ever last. */
+  whole: boolean
+  falls: number
+  last: boolean
   skill: number
   lane: number
 }
@@ -91,6 +96,9 @@ function lineUp({ state, hidden, room }: Ctx) {
       back: 0,
       lost: 0,
       lapTime: 0,
+      whole: true,
+      falls: 0,
+      last: false,
       skill: 0.8 + room.random() * 0.17,
       lane: room.random() * 70 - 35,
     }
@@ -100,7 +108,15 @@ function lineUp({ state, hidden, room }: Ctx) {
 function hand(ctx: Ctx, from: string, to: string, who: Partial<Car>) {
   const { state, hidden } = ctx
   state.cars[to] = { ...state.cars[from]!, ...who }
-  hidden.wheels[to] = { ...hidden.wheels[from]!, dx: 0, dy: 0, lapTime: 99 }
+  hidden.wheels[to] = {
+    ...hidden.wheels[from]!,
+    dx: 0,
+    dy: 0,
+    lapTime: 99,
+    // Before the start it is as good as one's own.
+    whole: state.phase === 'ready',
+    last: false,
+  }
   delete state.cars[from]
   delete hidden.wheels[from]
 }
@@ -189,6 +205,7 @@ function bump(state: State, hidden: Hidden) {
 
 function fall(car: Car, wheel: Wheel) {
   car.fell = true
+  wheel.falls++
   wheel.back = 1.2
   wheel.lost = wheel.vx = wheel.vy = 0
 }
@@ -221,12 +238,15 @@ function follow(ctx: Ctx, id: string, dt: number) {
     wheel.gate -= TRACK.length
     const player = room.players.find((p) => p.id === id)
     if (player && car.lap > 0 && wheel.lapTime < 60)
-      room.score(bestLap, player, round(wheel.lapTime, 100))
+      timed(room, player, wheel.lapTime)
     car.lap++
     wheel.lapTime = 0
     if (car.lap <= LAPS) return void (player && room.send(player, 'lap'))
     car.finished = true
     car.lap = LAPS
+    // Ranks are counted a few times a second, and this moment decides.
+    car.place = Object.values(state.cars).filter((c) => c.finished).length
+    if (player) finished(ctx, player)
     if (hidden.time === 0) hidden.time = SECONDS.last
     room.send('all', 'finish', { id, place: car.place })
     return
@@ -237,6 +257,29 @@ function follow(ctx: Ctx, id: string, dt: number) {
     fall(car, wheel)
 }
 
+function timed(room: Room, player: Player, seconds: number) {
+  room.score(bestLap, player, round(seconds, 100))
+  if (seconds < 11) room.award(raceAwards.raceFast, player)
+}
+
+function finished({ state, hidden, room }: Ctx, player: Player) {
+  const { place } = state.cars[player.id]!
+  const wheel = hidden.wheels[player.id]!
+  room.award(raceAwards.raceFinish, player)
+  const behind = Object.values(state.cars).some(
+    (car) => !car.computer && !car.finished,
+  )
+  if (behind) room.award(raceAwards.racePerson, player)
+  if (place !== 1) return
+  room.award(raceAwards.raceWin, player)
+  if (wheel.whole && wheel.falls === 0) room.award(raceAwards.raceClean, player)
+  if (wheel.last) room.award(raceAwards.raceComeback, player)
+  const own = room.load(career, player)
+  const raceWins = own.raceWins + 1
+  room.save(career, player, { ...own, raceWins })
+  if (raceWins >= 10) room.award(raceAwards.raceTen, player)
+}
+
 function rank({ state, hidden }: Ctx) {
   const way = (id: string) => {
     const { lap } = state.cars[id]!
@@ -244,12 +287,16 @@ function rank({ state, hidden }: Ctx) {
     return lap * TRACK.length + gate - (lap === 0 ? TRACK.length : 0)
   }
   const finished = Object.values(state.cars).filter((c) => c.finished).length
-  Object.keys(state.cars)
+  const order = Object.keys(state.cars)
     .filter((id) => !state.cars[id]!.finished)
     .sort(
       (a, b) => way(b) - way(a) || state.cars[a]!.place - state.cars[b]!.place,
     )
-    .forEach((id, i) => (state.cars[id]!.place = finished + i + 1))
+  for (const [i, id] of order.entries()) {
+    const car = state.cars[id]!
+    car.place = finished + i + 1
+    if (car.place === CARS && car.lap >= 2) hidden.wheels[id]!.last = true
+  }
 }
 
 export const race = room({

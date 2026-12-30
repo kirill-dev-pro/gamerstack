@@ -1,8 +1,9 @@
 // Durak: the last one with cards is the fool. The computer keeps the table
 // full; a person takes over the cards of a computer and leaves them to it.
-import { room, type Room } from 'gamerstack'
+import { room, type Player, type Room } from 'gamerstack'
 import * as v from 'valibot'
 
+import { career, durakAwards } from '../awards'
 import {
   beats,
   deck36,
@@ -51,8 +52,22 @@ export type State = {
   left: number
   /** Who lost; empty means a draw. */
   fool: string
-  /** The last thing that happened, for everybody. */
-  news: string
+  /** The last thing that happened, for everybody; `who` is a seat. */
+  news: News
+}
+
+export type News = {
+  what:
+    | 'deal'
+    | 'attack'
+    | 'throw'
+    | 'beat'
+    | 'give'
+    | 'taken'
+    | 'beaten'
+    | 'fool'
+    | 'draw'
+  who: string
 }
 
 /** What one player gets: the shared state and their own cards. */
@@ -62,6 +77,8 @@ export type Hidden = {
   deck: Card[]
   hands: Record<string, Card[]>
   fools: Record<string, number>
+  /** Games in a row that somebody was not the fool. */
+  safe: Record<string, number>
   time: number
   /** Until a computer moves. */
   think: number
@@ -85,7 +102,6 @@ type Ctx = { state: State; hidden: Hidden; room: Room }
 
 const seatOf = (state: State, id: string) =>
   state.seats.find((seat) => seat.id === id)
-const nameOf = (state: State, id: string) => seatOf(state, id)?.name ?? ''
 
 /** The next seat after `id`, clockwise, that still has cards. */
 function after(state: State, id: string): string {
@@ -136,6 +152,7 @@ function hand(
   hidden.hands[who.id] = hidden.hands[from] ?? []
   delete hidden.hands[from]
   seat.fools = hidden.fools[who.id] ?? 0
+  if (state.news.who === from) state.news.who = who.id
   for (const role of ['attacker', 'defender', 'fool'] as const)
     if (state[role] === from) state[role] = who.id
   state.passed = state.passed.map((id) => (id === from ? who.id : id))
@@ -194,7 +211,7 @@ function deal(ctx: Ctx) {
     trumps.sort((a, b) => a.rank - b.rank)
     first = trumps[0]?.id ?? state.seats[0]!.id
   }
-  state.news = `New cards. ${nameOf(state, first)} starts`
+  state.news = { what: 'deal', who: first }
   newTurn(ctx, first)
 }
 
@@ -224,9 +241,10 @@ function finishTurn(ctx: Ctx) {
   )
   if (taking) hidden.hands[defender]!.push(...cards)
   else state.discard += cards.length
-  state.news = taking
-    ? `${nameOf(state, defender)} takes the cards`
-    : `${nameOf(state, defender)} has beaten everything`
+  state.news = { what: taking ? 'taken' : 'beaten', who: defender }
+  const wall = playerOf(room, defender)
+  if (wall && !taking && state.table.length === HAND)
+    room.award(durakAwards.durakWall, wall)
   state.table = []
 
   // Everybody draws up to six: the attacker first, the defender last.
@@ -241,7 +259,13 @@ function finishTurn(ctx: Ctx) {
       hand.push(hidden.deck.shift()!)
   }
   count(ctx)
-  for (const seat of state.seats) seat.out = seat.cards === 0
+  const nobodyOut = state.seats.every((seat) => !seat.out)
+  for (const seat of state.seats) {
+    seat.out = seat.cards === 0
+    const player = playerOf(room, seat.id)
+    if (seat.out && nobodyOut && player)
+      room.award(durakAwards.durakFirst, player)
+  }
 
   const playing = state.seats.filter((seat) => !seat.out)
   if (playing.length <= 1) {
@@ -252,7 +276,10 @@ function finishTurn(ctx: Ctx) {
       hidden.fools[fool.id] = (hidden.fools[fool.id] ?? 0) + 1
       fool.fools = hidden.fools[fool.id]!
     }
-    state.news = fool ? `${fool.name} is the durak!` : 'A draw!'
+    state.news = fool
+      ? { what: 'fool', who: fool.id }
+      : { what: 'draw', who: '' }
+    finished(ctx)
     hidden.time = TIME.over
     state.left = TIME.over
     room.send('all', 'over', { fool: state.fool })
@@ -262,6 +289,27 @@ function finishTurn(ctx: Ctx) {
   const next =
     !taking && !seatOf(state, defender)!.out ? defender : after(state, defender)
   newTurn(ctx, next)
+}
+
+const playerOf = (room: Room, id: string): Player | undefined =>
+  room.players.find((player) => player.id === id)
+
+/** The game is over: who has earned what. Not those who walked away. */
+function finished({ state, hidden, room }: Ctx) {
+  const people = state.seats.flatMap(({ id }) => playerOf(room, id) ?? [])
+  for (const player of people) {
+    const { id } = player
+    const fool = state.fool === id
+    hidden.safe[id] = fool ? 0 : (hidden.safe[id] ?? 0) + 1
+    if (hidden.away.includes(id)) continue
+    room.award(fool ? durakAwards.durakFool : durakAwards.durakSafe, player)
+    if (hidden.safe[id] >= 3) room.award(durakAwards.durakStreak, player)
+    if (people.length > 1) room.award(durakAwards.durakCompany, player)
+    const own = room.load(career, player)
+    const durakGames = own.durakGames + 1
+    room.save(career, player, { ...own, durakGames })
+    if (durakGames >= 25) room.award(durakAwards.durakRegular, player)
+  }
 }
 
 function attack(ctx: Ctx, id: string, played: Card): void {
@@ -278,7 +326,7 @@ function attack(ctx: Ctx, id: string, played: Card): void {
   hand.splice(hand.indexOf(played), 1)
   state.table.push({ attack: played, defend: null })
   state.passed = []
-  state.news = `${nameOf(state, id)} ${state.table.length === 1 ? 'attacks' : 'throws one in'}`
+  state.news = { what: state.table.length === 1 ? 'attack' : 'throw', who: id }
   count(ctx)
   moved(ctx)
   room.send('all', 'card')
@@ -296,7 +344,10 @@ function beat(ctx: Ctx, id: string, played: Card, target: Card): void {
   pair.defend = played
   // A new rank lies on the table: those who passed may think again.
   state.passed = []
-  state.news = `${nameOf(state, id)} beats it`
+  state.news = { what: 'beat', who: id }
+  const player = playerOf(room, id)
+  if (player && suitOf(played) === suitOf(state.trump) && rankOf(played) === 14)
+    room.award(durakAwards.durakAce, player)
   count(ctx)
   moved(ctx)
   room.send('all', 'card')
@@ -308,7 +359,7 @@ function take(ctx: Ctx, id: string): void {
   if (id !== state.defender || state.taking || allBeaten(state)) return
   state.taking = true
   state.passed = []
-  state.news = `${nameOf(state, id)} gives up and takes`
+  state.news = { what: 'give', who: id }
   moved(ctx)
   checkTurn(ctx)
 }
@@ -410,12 +461,13 @@ export const durak = room({
     limit: HAND,
     left: 0,
     fool: '',
-    news: '',
+    news: { what: 'draw', who: '' },
   }),
   hidden: (): Hidden => ({
     deck: [],
     hands: {},
     fools: {},
+    safe: {},
     time: 0,
     think: 0,
     resolve: 0,

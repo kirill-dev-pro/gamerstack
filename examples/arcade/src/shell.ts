@@ -1,9 +1,10 @@
 // What the three pages share: getting into a match at once, a link for
 // friends, a name, and what to say when the connection is gone.
-import { connect, JoinError, type MatchOf } from 'gamerstack/client'
+import { connect, JoinError, type MatchOf, type Visit } from 'gamerstack/client'
 
 import type { game } from './game'
 
+import { say, speak } from './words'
 import './shell.css'
 
 type Rooms = (typeof game)['rooms']
@@ -12,7 +13,8 @@ export type Row = { name: string; value: string; color?: string; me?: boolean }
 
 // The server of the page's own address, unless the build names another one.
 const url = import.meta.env?.VITE_GAME_SERVER as string | undefined
-const server = url ? { url } : {}
+const platform = import.meta.env?.VITE_PLATFORM as string | undefined
+const server = { ...(url ? { url } : {}), ...(platform ? { platform } : {}) }
 /** A tab nobody looks at gives its place back. */
 const LEAVE_MS = 45_000
 
@@ -54,9 +56,14 @@ export class Shell<K extends keyof Rooms & string> {
   readonly #notice = make('p', 'notice')
   readonly #board = make('ol', 'board')
   readonly #headline = make('p', 'headline')
-  readonly #again = make('button', 'again', 'Play')
+  readonly #again = make('button', 'again')
   readonly #name = make('button', '', ownName())
-  readonly #invite = make('button', '', 'Invite friends')
+  readonly #invite = make('button')
+  #client = this.#connect()
+  /** Set inside OpenVapor, which knows the player and invites friends. */
+  #visit: Visit | null = null
+  /** Of the private room somebody returns to. */
+  #code: string | null = null
   #said = ''
   #hiddenAt = 0
   #left = false
@@ -69,19 +76,19 @@ export class Shell<K extends keyof Rooms & string> {
     const bar = make('div', 'bar')
     for (const button of [this.#again, this.#name, this.#invite])
       button.type = 'button'
-    this.#name.title = 'Change your name'
     this.#notice.setAttribute('role', 'status')
     this.#again.hidden = true
     bar.append(this.#name, this.#invite)
     root.append(this.#board, bar, this.#headline, this.#notice, this.#again)
 
-    this.#again.addEventListener('click', () => void this.enter())
+    this.#again.addEventListener('click', () => void this.#return())
     this.#name.addEventListener('click', () => {
-      const name = prompt('Your name', ownName())?.trim().slice(0, 16)
+      const name = prompt(say().yourName, ownName())?.trim().slice(0, 16)
       this.#name.blur()
       if (!name || name === ownName()) return
       localStorage.setItem('arcade.name', name)
       this.#name.textContent = name
+      this.#client = this.#connect()
       void this.#move(this.match?.code ? { code: this.match.code } : {})
     })
     this.#invite.addEventListener('click', () => void this.#share())
@@ -91,9 +98,37 @@ export class Shell<K extends keyof Rooms & string> {
         return
       }
       clearTimeout(this.#hiddenAt)
-      if (this.#left) void this.enter()
+      if (this.#left) void this.#return()
     })
-    void this.enter()
+    void this.#begin()
+  }
+
+  #connect() {
+    return connect<typeof game>({
+      ...server,
+      name: ownName(),
+      // Every tab is a player of its own.
+      identity: 'tab',
+    })
+  }
+
+  async #begin() {
+    this.#visit = await this.#client.visit()
+    if (this.#visit) speak(this.#visit.language)
+    const words = say()
+    this.#name.title = words.changeName
+    this.#again.textContent = words.play
+    this.#invite.textContent = words.invite
+    const player = this.#visit?.player
+    if (player) {
+      // The name of the account is changed there, not here.
+      this.#name.replaceWith(who(player))
+    }
+    await this.enter()
+  }
+
+  #return() {
+    return this.enter(this.#code ? { code: this.#code } : {})
   }
 
   async enter(options: { code?: string; private?: boolean } = {}) {
@@ -101,35 +136,33 @@ export class Shell<K extends keyof Rooms & string> {
     this.#left = false
     const invited = new URLSearchParams(location.search).get('room')
     try {
-      const match = (await connect<typeof game>({
-        ...server,
-        name: ownName(),
-        // Every tab is a player of its own.
-        identity: 'tab',
-      }).join(this.room, {
+      const match = (await this.#client.join(this.room, {
         ...(invited && !options.private ? { code: invited } : {}),
         ...options,
       })) as Match<K>
       this.match = match
+      this.#code = match.code
       this.say('')
-      match.on('disconnected', () => this.say('Connection lost, returning'))
+      match.on('disconnected', () => this.say(say().lost))
       match.on('reconnected', () => this.say(''))
       match.on('end', (reason) => {
         if (this.match !== match) return
         this.match = null
         if (reason === 'left') return
         // A new version of the server, most of the time.
-        this.say('The match is over')
-        setTimeout(() => void this.enter(), 1_500)
+        this.say(say().over)
+        setTimeout(() => void this.#return(), 1_500)
       })
       this.entered(match)
       return match
     } catch (error) {
       this.#offer(
         error instanceof JoinError && error.code !== 'network'
-          ? error.message
-          : 'The server does not answer',
+          ? (say().refused[error.code] ?? error.message)
+          : say().silent,
       )
+      if (error instanceof JoinError && error.code !== 'network')
+        this.#code = null
       // That room is closed; the next try opens a public one.
       if (invited) history.replaceState(null, '', location.pathname)
       return null
@@ -161,7 +194,7 @@ export class Shell<K extends keyof Rooms & string> {
 
   #offer(problem: string): void {
     this.say(problem)
-    this.#again.textContent = 'Try again'
+    this.#again.textContent = say().again
     this.#again.hidden = false
   }
 
@@ -186,21 +219,40 @@ export class Shell<K extends keyof Rooms & string> {
       ? this.match
       : await this.#move({ private: true })
     if (!match?.code) return
-    history.replaceState(null, '', `?room=${encodeURIComponent(match.code)}`)
+    const room = encodeURIComponent(match.code)
+    if (!this.#visit) history.replaceState(null, '', `?room=${room}`)
+    // Friends from OpenVapor come in through its page of the game.
+    const url = this.#visit
+      ? `${this.#visit.url}?room=${this.room}:${match.id}`
+      : location.href
     try {
       if ('share' in navigator && matchMedia('(pointer: coarse)').matches)
-        await navigator.share({ title: document.title, url: location.href })
+        await navigator.share({ title: document.title, url })
       else {
-        await navigator.clipboard.writeText(location.href)
-        this.#invite.textContent = 'Link copied'
-        setTimeout(() => (this.#invite.textContent = 'Invite friends'), 2_500)
+        await navigator.clipboard.writeText(url)
+        this.#invite.textContent = say().copied
+        setTimeout(() => (this.#invite.textContent = say().invite), 2_500)
       }
     } catch {
       // The person closed the share sheet, or the browser keeps the clipboard.
-      this.say(location.href)
+      this.say(url)
       setTimeout(() => this.say(''), 8_000)
     }
   }
+}
+
+/** The player's name and picture, as OpenVapor knows them. */
+function who({ name, image }: NonNullable<Visit['player']>): HTMLElement {
+  const label = make('p', 'who', name)
+  if (image) {
+    const picture = make('img')
+    picture.src = image
+    picture.alt = ''
+    picture.referrerPolicy = 'no-referrer'
+    picture.addEventListener('error', () => picture.remove())
+    label.prepend(picture)
+  }
+  return label
 }
 
 /** A canvas that fills the element, drawn while somebody can see it. */

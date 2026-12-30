@@ -3,6 +3,7 @@
 import { leaderboard, room, type Room } from 'gamerstack'
 import * as v from 'valibot'
 
+import { snakeAwards } from '../awards'
 import { GAP, GARDEN, shown, WIDTH } from './world'
 
 /** The computer plays along until there are this many snakes. */
@@ -32,7 +33,13 @@ export type State = {
   snakes: Record<string, Snake>
   apples: Record<string, { x: number; y: number }>
 }
-type Mind = { to: number; step: number; back: number; best: number }
+type Mind = {
+  to: number
+  step: number
+  back: number
+  /** How many ran into it in this life. */
+  caught: number
+}
 type Hidden = { minds: Record<string, Mind>; nextId: number }
 type Ctx = { state: State; hidden: Hidden; room: Room }
 
@@ -70,6 +77,7 @@ function appear({ state, hidden, room }: Ctx, id: string) {
     if (!near(state, snake.x, snake.y, 240, id)) break
   }
   const middle = GARDEN / 2
+  mind.caught = 0
   mind.to = Math.atan2(middle - snake.y, middle - snake.x)
   snake.dir = round(mind.to, 100)
   Object.assign(snake, { length: START, alive: true, trail: {} })
@@ -82,7 +90,7 @@ function add(ctx: Ctx, id: string, name: string, computer: boolean) {
   while (used.has(color)) color++
   const nowhere = { x: 0, y: 0, dir: 0, length: 0, alive: false, trail: {} }
   state.snakes[id] = { name, color, computer, ...nowhere }
-  hidden.minds[id] = { to: 0, step: 0, back: 0, best: 0 }
+  hidden.minds[id] = { to: 0, step: 0, back: 0, caught: 0 }
   appear(ctx, id)
 }
 
@@ -101,6 +109,13 @@ function die(ctx: Ctx, id: string, by: string) {
       drop(ctx, x + room.random() * 24 - 12, y + room.random() * 24 - 12)
   const player = room.players.find((p) => p.id === id)
   if (player) room.score(longestSnake, player, shown(snake.length))
+  const hunter = room.players.find((p) => p.id === by)
+  if (hunter) {
+    room.award(snakeAwards.snakeCatch, hunter)
+    if (player) room.award(snakeAwards.snakePerson, hunter)
+    if (++hidden.minds[by]!.caught >= 3)
+      room.award(snakeAwards.snakeHunter, hunter)
+  }
   room.send('all', 'crash', { id, by, x: snake.x, y: snake.y })
 }
 
@@ -222,7 +237,14 @@ export const snakes = room({
         delete state.apples[key]
         snake.length = Math.min(LONGEST, snake.length + BITE)
         const player = room.players.find((p) => p.id === id)
-        if (player) room.send(player, 'apple')
+        if (!player) continue
+        room.send(player, 'apple')
+        const { snakeApple, snakeLong, snakeLonger, snakeLongest } = snakeAwards
+        const length = shown(snake.length)
+        room.award(snakeApple, player)
+        if (length >= 50) room.award(snakeLong, player)
+        if (length >= 100) room.award(snakeLonger, player)
+        if (length >= 200) room.award(snakeLongest, player)
       }
     }
 

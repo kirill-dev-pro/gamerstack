@@ -236,6 +236,32 @@ The database is SQLite: `.gamerstack/game.db` in development, `DATABASE_URL` in
 production. A game that declares neither, and has no room that sleeps, needs no
 database.
 
+## Achievements and friends on OpenVapor
+
+[OpenVapor](https://openvapor.app) is a library of browser games. Its players
+have an account, friends and a page with their achievements. A game opened there
+knows them:
+
+```ts
+const firstWin = achievement({
+  icon: '🏆',
+  title: { en: 'First win', ru: 'Первая победа' },
+  description: { en: 'Win a match', ru: 'Выиграть матч' },
+})
+export const game = gamerstack({ rooms, achievements: { firstWin } })
+```
+
+- `room.award(firstWin, player)` in a handler. Only the server can do it, once is
+  enough, and a guest gets nothing.
+- The player has the name of the account and the same `id` in every browser, so
+  saves and leaderboards follow them.
+- `join('arena')` leads into the room of a friend when the player pressed "Join"
+  there.
+- `client.visit()` tells the page the name, the picture and the language; it is
+  null anywhere else.
+
+The server needs `OPENVAPOR_KEY`, which OpenVapor gives out for each game.
+
 ## A page somewhere else
 
 By default only the page the server itself delivers may play. For a page on
@@ -276,6 +302,7 @@ yourself.
 | `GAMERSTACK_RELEASE`                  | Names this version in reconnect addresses.                       |
 | `GAMERSTACK_STATUS_TOKEN`             | Opens `/_gamer/status` to `Authorization: Bearer`.               |
 | `BUNDERHOST_TELEMETRY_URL`, `_TOKEN`  | Set by Bunderhost. Errors, players and tick timing are reported. |
+| `OPENVAPOR_KEY`                       | Accounts and achievements of OpenVapor.                          |
 | `GAMERSTACK_DRAIN_SECONDS`            | How long matches may finish after `SIGTERM`. Default 1800.       |
 
 `GET /api/health` answers when the server is up, and `/api/readiness` says which

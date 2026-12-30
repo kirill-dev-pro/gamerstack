@@ -17,6 +17,7 @@ test('browser code imports nothing that needs a server', async () => {
     'interpolation',
     'prediction',
     'protocol',
+    'visit',
   ]) {
     const source = await read(`packages/gamerstack/src/${file}.ts`)
     expect([file, /\bBun\.|\bprocess\.|Buffer/.test(source)]).toEqual([
@@ -31,6 +32,7 @@ test('browser code imports nothing that needs a server', async () => {
         './interpolation.ts',
         './prediction.ts',
         './protocol.ts',
+        './visit.ts',
       ]).toContain(from!)
   }
 })
@@ -42,7 +44,7 @@ test('the skill names files, commands and scripts that exist', async () => {
   const texts = [skill]
   for (const [, link] of skill.matchAll(/\]\((references\/[^)]+)\)/g))
     texts.push(await read(`${SKILL}/${link}`))
-  expect(texts).toHaveLength(4)
+  expect(texts).toHaveLength(5)
   const all = texts.join('\n')
 
   const { scripts } = JSON.parse(await read('examples/starter/package.json'))

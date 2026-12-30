@@ -9,6 +9,7 @@ import { game as tanks } from './game'
 export const game = gamerstack({
   rooms: { ...tanks.rooms, ...arcade.rooms, floe },
   leaderboards: { ...tanks.leaderboards, ...arcade.leaderboards },
-  data: tanks.data,
+  achievements: arcade.achievements,
+  data: { ...tanks.data, ...arcade.data },
   origins: ['https://gamerstack.kcrz.dev', 'https://kirill-dev-pro.github.io'],
 })

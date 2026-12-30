@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.5.0] - 2026-12-30
+
+- Accounts and achievements of [OpenVapor](https://openvapor.app), a library of
+  browser games. `achievement({ title, description, icon })`,
+  `gamerstack({ achievements })` and `room.award(achievement, player)`; in tests
+  `match.awardsOf(player)`. The server needs `OPENVAPOR_KEY`; without it, and for
+  guests, nothing changes.
+- A player from OpenVapor has the name of their account and the same `id` in every
+  browser. `join` follows them into a friend's room.
+- `client.visit()`: who plays, the language and the friend's room, or null when
+  the page is not in OpenVapor. `connect({ platform })` names another address.
+- `match.on('award')`.
+- The protocol is now version 4: a page from before this version says to reload.
+
 ## [0.4.0] - 2026-12-29
 
 - `sleep: true` on a room: when nobody is in it, `state` and `hidden` are saved

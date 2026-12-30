@@ -12,6 +12,7 @@ import type { HistogramSnapshot } from './stats.ts'
 
 import { GameHost } from './host.ts'
 import { LibsqlStore } from './libsql-store.ts'
+import { cardsOf, Platform, type PlatformConfig } from './platform.ts'
 import { CLOSE } from './protocol.ts'
 import { keepsAnything, Records } from './records.ts'
 import { startTelemetry, type TelemetryConfig } from './telemetry.ts'
@@ -36,6 +37,8 @@ export type ServeOptions = {
   network?: { lagMs: number; jitterMs: number }
   limits?: Partial<HostLimits>
   watchdog?: boolean
+  /** OpenVapor: its players are known here, and get their achievements. */
+  platform?: PlatformConfig
   /** Where Bunderhost takes reports. */
   telemetry?: Omit<TelemetryConfig, 'release'>
   onError?: (error: unknown, where: string) => void
@@ -123,8 +126,14 @@ export async function serveGame(
   }
 
   const records = await openRecords(game, options, production, report)
+  const platform = options.platform
+    ? new Platform(options.platform, cardsOf(game.achievements), (error) =>
+        report(error, 'platform'),
+      )
+    : null
   const host = new GameHost({
     game,
+    platform,
     secret,
     release,
     records,
@@ -340,7 +349,7 @@ export async function serveGame(
   const stop = () =>
     (stopped ??= (async () => {
       await host.shutdown()
-      await records?.close()
+      await Promise.all([records?.close(), platform?.close()])
       await telemetry?.stop()
       watchdog?.stop()
       await server.stop(true)

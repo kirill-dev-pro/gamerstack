@@ -1,5 +1,6 @@
 import { colorOf, picture, Shell, Steering, type Match } from '../shell'
 import { tone } from '../sound'
+import { nameOf, say } from '../words'
 import { Garden } from './draw'
 import { shown } from './world'
 
@@ -47,7 +48,7 @@ export function play(root: HTMLElement): void {
         .filter(([, snake]) => snake.alive)
         .sort(([, a], [, b]) => b.length - a.length)
         .map(([id, snake]) => ({
-          name: snake.name,
+          name: nameOf(snake),
           value: String(shown(snake.length)),
           color: colorOf(snake.color),
           me: id === match!.me,
@@ -55,8 +56,6 @@ export function play(root: HTMLElement): void {
         .filter((row, i) => i < 5 || row.me),
     )
     const own = snakes[match.me]
-    shell.headline(
-      own && !own.alive ? `Your length was ${shown(own.length)}` : '',
-    )
+    shell.headline(own && !own.alive ? say().length(shown(own.length)) : '')
   }, 200)
 }

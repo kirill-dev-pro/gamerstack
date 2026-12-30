@@ -1,16 +1,19 @@
 // The wire format, JSON text in both directions.
 //
 // Shared by the server and the browser: types and constants only.
+import type { Text } from './game.ts'
 import type { Interpolate } from './interpolation.ts'
 import type { Patch } from './patch.ts'
 
-export const PROTOCOL_VERSION = 3
+export const PROTOCOL_VERSION = 4
 
 export type Hello = {
   t: 'hello'
   v: number
   /** The guest's signed identity, once the server has issued one. */
   token?: string
+  /** From OpenVapor, for somebody signed in there; it comes before `token`. */
+  ticket?: string
   name?: string
   room: string
   /** Enter the private room with this code. */
@@ -31,6 +34,14 @@ export type ClientMessage =
   | { t: 'i'; d: unknown; n?: number }
   | { t: 'p'; c: number }
   | { t: 'leave' }
+
+/** An achievement as the page hears of it. */
+export type AchievementNote = {
+  id: string
+  title: Text
+  description: Text
+  icon: string | null
+}
 
 export type PlayerInfo = { id: string; name: string; connected: boolean }
 
@@ -69,6 +80,8 @@ export type ServerMessage =
   | {
       t: 'welcome'
       token: string
+      /** Whether the player is the one of the ticket and not a guest. */
+      account: boolean
       me: string
       release: string
       room: { id: string; type: string; code: string | null }
@@ -88,6 +101,8 @@ export type ServerMessage =
   | { t: 'players'; players: PlayerInfo[]; spectators: number }
   | { t: 'e'; n: string; d?: unknown }
   | { t: 'p'; c: number }
+  /** Earned for the first time. */
+  | { t: 'award'; achievement: AchievementNote }
   /** A new version is live; this match may be played to its end. */
   | { t: 'draining'; ms: number }
   | { t: 'end'; reason: EndReason }

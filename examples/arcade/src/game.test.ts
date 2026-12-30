@@ -1,7 +1,11 @@
+import type { Achievement } from 'gamerstack'
+
 import { expect, test } from 'bun:test'
 import { testRoom } from 'gamerstack/testing'
 
+import { career } from './awards'
 import { durak } from './durak/game'
+import { game } from './game'
 import { bestLap, race } from './race/game'
 import { nextPoint, TRACK } from './race/world'
 import { snakes } from './snakes/game'
@@ -152,4 +156,102 @@ test('race: a person drives all laps and the best one is kept', () => {
   const lap = match.scoreOf(bestLap, anna)!
   expect(lap).toBeGreaterThan(5)
   expect(lap).toBeLessThan(25)
+})
+
+const names = (awards: Achievement[]) =>
+  awards.map((one) => (one.title as { en: string }).en)
+
+test('snakes: a bite, a length and a catch are worth something', () => {
+  const match = testRoom(snakes)
+  const anna = match.join('Anna')
+  const boris = match.join('Boris')
+  match.advanceSeconds(1)
+  const { state } = match
+  for (const snake of Object.values(state.snakes)) snake.alive = false
+  const own = state.snakes[anna.id]!
+  Object.assign(own, { alive: true, length: 490, x: 1000, y: 1000 })
+  own.trail = {}
+  state.apples = { a: { x: own.x, y: own.y } }
+  match.advance(1)
+  expect(names(match.awardsOf(anna))).toEqual(['First bite', 'Growing up'])
+
+  // The other person runs into her body, far behind the head.
+  Object.assign(state.snakes[boris.id]!, {
+    alive: true,
+    x: own.x + 300,
+    y: own.y,
+    trail: {},
+  })
+  const { step } = match.hidden.minds[anna.id]!
+  own.trail = { [step - 1]: [own.x + 300, own.y] }
+  match.advance(1)
+  expect(names(match.awardsOf(anna))).toContain('Cut off')
+  expect(names(match.awardsOf(anna))).toContain('Nothing personal')
+  expect(names(match.awardsOf(anna))).not.toContain('Trapper')
+})
+
+test('race: a clean and quick win, and the tenth one', () => {
+  const match = testRoom(race, { seed: 1 })
+  const anna = match.join('Anna')
+  const boris = match.join('Boris')
+  for (let i = 0; i < 1_500 && match.state.phase !== 'done'; i++) {
+    const { x, y } = match.state.cars[anna.id]!
+    const far = TRACK.map((p) => Math.hypot(p.x - x, p.y - y))
+    const aim = nextPoint(far.indexOf(Math.min(...far)), 6)
+    const to = Math.atan2(aim.y - y, aim.x - x)
+    match.input(anna, { dx: Math.cos(to), dy: Math.sin(to) })
+    match.advance(2)
+  }
+  expect(names(match.awardsOf(anna)).toSorted()).toEqual([
+    'Eat my crumbs',
+    'Faster than a toaster',
+    'King of the kitchen',
+    'Not a crumb',
+    'Still on the table',
+  ])
+  expect(match.awardsOf(boris)).toEqual([])
+  expect(match.dataOf(career, anna).raceWins).toBe(1)
+  const places = Object.values(match.state.cars).map((car) => car.place)
+  expect(places.toSorted()).toEqual([1, 2, 3, 4, 5, 6])
+})
+
+test('durak: awards for playing, not for being away', () => {
+  let safe = 0
+  let fools = 0
+  for (const seed of [1, 2, 3, 4, 5, 6]) {
+    const match = testRoom(durak, { seed })
+    const anna = match.join('Anna')
+    const boris = match.join('Boris')
+    let seconds = 0
+    while (match.state.phase !== 'over' && seconds++ < 1_500) {
+      match.advanceSeconds(1)
+      // Anna plays the first card that is allowed; Boris is not there.
+      for (const card of (match.hidden.hands[anna.id] ?? []).slice()) {
+        match.input(anna, { type: 'attack', card })
+        for (const { attack } of match.state.table.slice())
+          match.input(anna, { type: 'beat', card, target: attack })
+      }
+      match.input(anna, { type: 'take' })
+      match.input(anna, { type: 'pass' })
+    }
+    const own = names(match.awardsOf(anna))
+    expect(own).toContain('Good company')
+    expect(own.includes('It happens')).toBe(match.state.fool === anna.id)
+    if (match.state.fool === anna.id) fools++
+    else safe++
+    expect(names(match.awardsOf(boris))).not.toContain('Good company')
+    expect(match.dataOf(career, anna).durakGames).toBe(1)
+  }
+  expect(safe + fools).toBe(6)
+  expect(safe).toBeGreaterThan(0)
+})
+
+test('every text is there in both languages, and every room has awards', () => {
+  const rooms = new Set<string | null>()
+  for (const [id, one] of Object.entries(game.achievements)) {
+    rooms.add(one.room)
+    for (const text of [one.title, one.description])
+      expect([id, Object.keys(text)]).toEqual([id, ['en', 'ru']])
+  }
+  expect([...rooms]).toEqual(['snakes', 'race', 'durak'])
 })

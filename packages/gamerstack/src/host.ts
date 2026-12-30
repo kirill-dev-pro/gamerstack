@@ -1,6 +1,7 @@
 // The rooms of one process: who joins which, who may come back, when a room
 // is over. Knows connections only as something to send to and close.
-import type { Game, Player } from './game.ts'
+import type { Achievement, Game, Player } from './game.ts'
+import type { Account, Platform } from './platform.ts'
 import type {
   ClientMessage,
   EndReason,
@@ -11,7 +12,13 @@ import type {
 import type { Records, RoomKey } from './records.ts'
 import type { PlayerRecords, SavedRoom } from './room-instance.ts'
 
-import { cleanName, issueToken, newPlayerId, readToken } from './identity.ts'
+import {
+  accountPlayerId,
+  cleanName,
+  issueToken,
+  newPlayerId,
+  readToken,
+} from './identity.ts'
 import { CLOSE, PROTOCOL_VERSION } from './protocol.ts'
 import { RoomInstance } from './room-instance.ts'
 import { type Clock, Scheduler, systemClock } from './scheduler.ts'
@@ -56,11 +63,15 @@ export type RoomListing = {
 }
 
 type Seat = {
+  /** Set for somebody who came with a ticket of OpenVapor. */
+  account: Account | null
   connection: Connection | null
   /** Gives the place away when the player does not return. */
   cancelLeave: (() => void) | null
   cancelSlow: (() => void) | null
 }
+
+type Who = { id: string; account: Account | null }
 
 type OpenRoom = {
   instance: RoomInstance
@@ -101,6 +112,7 @@ export class GameHost {
   /** Called when the last room closes while draining. */
   onDrained: () => void = () => {}
   #rooms = new Map<string, OpenRoom>()
+  #achievements: Map<Achievement, string>
   #scheduler: Scheduler
   #clock: Clock
   #limits: HostLimits
@@ -112,6 +124,7 @@ export class GameHost {
       secret: string
       release: string
       records?: Records | null
+      platform?: Pick<Platform, 'verify' | 'award'> | null
       limits?: Partial<HostLimits>
       clock?: Clock
       /** The wall clock: how long a room slept. */
@@ -121,6 +134,9 @@ export class GameHost {
   ) {
     this.#clock = options.clock ?? systemClock
     this.#limits = { ...DEFAULT_LIMITS, ...options.limits }
+    this.#achievements = new Map(
+      Object.entries(options.game.achievements).map(([id, one]) => [one, id]),
+    )
     this.#scheduler = new Scheduler(this.#clock, {
       onTick: (late) => this.stats.tickLate.record(late),
       onDropped: (ticks) => void (this.stats.ticksDropped += ticks),
@@ -240,15 +256,21 @@ export class GameHost {
     try {
       if (hello.v !== PROTOCOL_VERSION)
         throw new Refused('bad_request', 'This page is out of date: reload it.')
-      const id = readToken(this.options.secret, hello.token) ?? newPlayerId()
-      if (hello.watch === true) return this.#watch(hello, id, connection)
+      const { secret, platform } = this.options
+      const account = platform?.verify(hello.ticket) ?? null
+      const id = account
+        ? accountPlayerId(secret, account.id)
+        : (readToken(secret, hello.token) ?? newPlayerId())
+      if (account?.name) hello = { ...hello, name: account.name }
+      const who = { id, account }
+      if (hello.watch === true) return this.#watch(hello, who, connection)
       if (typeof hello.resume === 'string') {
-        const kept = this.#resume(hello.resume, id, connection)
+        const kept = this.#resume(hello.resume, who, connection)
         if (kept) return kept
         // It fell asleep meanwhile, or the server started again.
         hello = { ...hello, id: hello.resume }
       }
-      const room = await this.#join(hello, id, connection, stillOpen)
+      const room = await this.#join(hello, who, connection, stillOpen)
       return room && { room, playerId: id }
     } catch (error) {
       if (!(error instanceof Refused)) throw error
@@ -264,7 +286,23 @@ export class GameHost {
     }
   }
 
-  #resume(roomId: string, playerId: string, connection: Connection) {
+  #award(roomId: string, playerId: string, achievement: Achievement): void {
+    const id = this.#achievements.get(achievement)
+    if (id === undefined) refuseUnregistered('achievements')
+    const account = this.#rooms.get(roomId)?.seats.get(playerId)?.account
+    if (!account) return
+    const { title, description, icon } = achievement
+    this.options.platform?.award(account, id, () => {
+      const json = JSON.stringify({
+        t: 'award',
+        achievement: { id, title, description, icon },
+      } satisfies ServerMessage)
+      this.#rooms.get(roomId)?.seats.get(playerId)?.connection?.send(json)
+    })
+  }
+
+  #resume(roomId: string, who: Who, connection: Connection) {
+    const playerId = who.id
     const room = this.#rooms.get(roomId)
     if (room?.instance.isBanned(playerId)) refuseKicked()
     if (!room?.instance.has(playerId)) {
@@ -274,12 +312,13 @@ export class GameHost {
       throw new Refused('gone', 'This match is over.')
     }
     this.stats.reconnects++
-    this.#sit(room, playerId, connection)
+    this.#sit(room, who, connection)
     return { room, playerId }
   }
 
   /** A place to look from. It is nobody's: a second page may play. */
-  #watch(hello: Hello, playerId: string, connection: Connection) {
+  #watch(hello: Hello, who: Who, connection: Connection) {
+    const { id: playerId, account } = who
     this.#refuseWhenDraining()
     const wanted = hello.resume ?? hello.id
     const code = codeOf(hello)
@@ -302,7 +341,12 @@ export class GameHost {
     if (instance.spectators >= places)
       throw new Refused('full', 'No more people can watch this room.')
     const id = `w_${newPlayerId().slice(2)}`
-    room.seats.set(id, { connection, cancelLeave: null, cancelSlow: null })
+    room.seats.set(id, {
+      account,
+      connection,
+      cancelLeave: null,
+      cancelSlow: null,
+    })
     this.#welcome(room, id, connection, playerId)
     instance.watch(id)
     return { room, playerId: id }
@@ -310,10 +354,11 @@ export class GameHost {
 
   async #join(
     hello: Hello,
-    id: string,
+    who: Who,
     connection: Connection,
     stillOpen: () => boolean,
   ): Promise<OpenRoom | null> {
+    const { id, account } = who
     const type = hello.room
     if (
       typeof type !== 'string' ||
@@ -349,11 +394,16 @@ export class GameHost {
     room.cancelEmpty?.()
     room.cancelEmpty = null
     if (instance.has(id)) {
-      this.#sit(room, id, connection)
+      this.#sit(room, who, connection)
       return room
     }
     // The seat comes first: joining already sends to it.
-    room.seats.set(id, { connection, cancelLeave: null, cancelSlow: null })
+    room.seats.set(id, {
+      account,
+      connection,
+      cancelLeave: null,
+      cancelSlow: null,
+    })
     this.#welcome(room, id, connection)
     this.onEnter(type)
     instance.join(player, records)
@@ -510,6 +560,7 @@ export class GameHost {
         send: (playerId, json) => this.#send(id, playerId, json),
         ended: (reason) => this.#close(id, reason),
         kick: (playerId) => this.#kick(id, playerId),
+        award: (playerId, one) => this.#award(id, playerId, one),
         error: (error, where) => this.reportError(error, where),
       },
     })
@@ -553,6 +604,7 @@ export class GameHost {
     const json = JSON.stringify({
       t: 'welcome',
       token: issueToken(this.options.secret, tokenOf),
+      account: Boolean(room.seats.get(playerId)?.account),
       me: playerId,
       release: this.options.release,
       room: { id: instance.id, type: instance.type, code: instance.code },
@@ -565,8 +617,14 @@ export class GameHost {
   }
 
   /** Puts a connection on a place that is already the player's. */
-  #sit(room: OpenRoom, playerId: string, connection: Connection): void {
+  #sit(
+    room: OpenRoom,
+    { id: playerId, account }: Who,
+    connection: Connection,
+  ): void {
     const seat = room.seats.get(playerId)!
+    // A page that returns may come without a new ticket.
+    seat.account = account ?? seat.account
     const previous = seat.connection
     seat.cancelLeave?.()
     seat.cancelSlow?.()

@@ -49,6 +49,45 @@ export function playerData<T>(options: {
   return Object.freeze({ schema: options.schema, initial: options.initial })
 }
 
+/** One text, or one for each language: `{ en: 'First bite', ru: '…' }`. */
+export type Text = string | Readonly<Record<string, string>>
+
+export type Achievement = {
+  readonly title: Text
+  readonly description: Text
+  /** One emoji. */
+  readonly icon: string | null
+  /** Shown without its description until it is earned. */
+  readonly hidden: boolean
+  /** The room it belongs to, on a server that holds several games. */
+  readonly room: string | null
+}
+
+/**
+ * Declares an achievement. Register it in `gamerstack({ achievements })`, and
+ * hand it out with `room.award()`. OpenVapor keeps them for its players.
+ */
+export function achievement(options: {
+  title: Text
+  description: Text
+  icon?: string
+  hidden?: boolean
+  room?: string
+}): Achievement {
+  for (const text of [options.title, options.description])
+    if (!text || (typeof text === 'object' && !Object.keys(text).length))
+      throw new Error(
+        '[gamerstack] an achievement needs a title and a description',
+      )
+  return Object.freeze({
+    title: options.title,
+    description: options.description,
+    icon: options.icon ?? null,
+    hidden: options.hidden ?? false,
+    room: options.room ?? null,
+  })
+}
+
 /** What handlers use besides the state. */
 export type Room = {
   readonly id: string
@@ -72,6 +111,11 @@ export type Room = {
   kick(player: Player): void
   /** Counts a result on a leaderboard. Never waits for the database. */
   score(board: Leaderboard, player: Player, value: number): void
+  /**
+   * Gives a player an achievement. Again and again is fine: they get it once.
+   * For a guest nothing happens. Never waits for anything.
+   */
+  award(achievement: Achievement, player: Player): void
   /** The player's saved data, already loaded when they joined. */
   load<T>(data: PlayerData<T>, player: Player): T
   /** Saves the player's data. Never waits for the database. */
@@ -169,6 +213,7 @@ export type Game<
   readonly leaderboards: L
   // oxlint-disable-next-line typescript/no-explicit-any
   readonly data: Record<string, PlayerData<any>>
+  readonly achievements: Readonly<Record<string, Achievement>>
   readonly origins: readonly string[]
 }
 
@@ -183,23 +228,32 @@ export function gamerstack<
   leaderboards?: L
   // oxlint-disable-next-line typescript/no-explicit-any
   data?: Record<string, PlayerData<any>>
+  achievements?: Record<string, Achievement>
   /** Pages on other addresses that may play: `['https://my.site']`. */
   origins?: string[]
 }): Game<R, L> {
   const { rooms, leaderboards = {} as L, data = {}, origins = [] } = options
+  const { achievements = {} } = options
   if (Object.keys(rooms).length === 0)
     throw new Error('[gamerstack] a game needs at least one room')
-  for (const name of [rooms, leaderboards, data].flatMap(Object.keys))
+  for (const name of [rooms, leaderboards, data, achievements].flatMap(
+    Object.keys,
+  ))
     if (!NAME.test(name))
       throw new Error(
         `[gamerstack] "${name}" is not a valid name: use letters, digits, - and _`,
+      )
+  for (const [name, { room }] of Object.entries(achievements))
+    if (room !== null && !Object.hasOwn(rooms, room))
+      throw new Error(
+        `[gamerstack] the achievement "${name}" is of a room "${room}" that does not exist`,
       )
   for (const origin of origins)
     if (!URL.canParse(origin) || new URL(origin).origin !== origin)
       throw new Error(
         `[gamerstack] "${origin}" is not an origin: write https://my.site, without a path`,
       )
-  return { rooms, leaderboards, data, origins }
+  return { rooms, leaderboards, data, achievements, origins }
 }
 
 export type RoomState<D> =

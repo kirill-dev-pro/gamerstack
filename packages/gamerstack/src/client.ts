@@ -5,6 +5,7 @@ import type { Game, Period, RoomInput, RoomView } from './game.ts'
 import type { RoomListing } from './host.ts'
 import type { At, Predict, PredictContext } from './prediction.ts'
 import type {
+  AchievementNote,
   ClientMessage,
   EndReason,
   Hello,
@@ -19,8 +20,10 @@ import { Interpolator } from './interpolation.ts'
 import { applyPatch } from './patch.ts'
 import { Predictor } from './prediction.ts'
 import { PROTOCOL_VERSION } from './protocol.ts'
+import { Platform, type Visit } from './visit.ts'
 
 export type {
+  AchievementNote,
   At,
   EndReason,
   PlayerInfo,
@@ -29,6 +32,7 @@ export type {
   RefusalCode,
   RoomListing,
   ScoreRow,
+  Visit,
 }
 
 export type ConnectOptions = {
@@ -47,6 +51,11 @@ export type ConnectOptions = {
    * the connection allows, usually 50 to 100.
    */
   delayMs?: number
+  /**
+   * The site that may frame the game and say who plays: OpenVapor, or its copy
+   * on another address. `false`: nobody.
+   */
+  platform?: string | false
 }
 
 export type JoinOptions = {
@@ -68,6 +77,8 @@ export type MatchEvents<S> = {
   /** The connection was lost; the match returns by itself if it can. */
   disconnected: undefined
   reconnected: undefined
+  /** An achievement earned for the first time; OpenVapor shows it too. */
+  award: AchievementNote
   /** A new version of the game is live. This match goes on. */
   draining: { ms: number }
   end: EndReason
@@ -129,6 +140,12 @@ export type GameClient<G extends Game> = {
       predict?: Predict<RoomView<G['rooms'][K]>, RoomInput<G['rooms'][K]>, P>
     },
   ): Promise<MatchOf<G, K>>
+  /**
+   * About a visit from OpenVapor: the player's name, the language, a friend to
+   * join. Null anywhere else. `join` does not need it: inside OpenVapor the
+   * player has their account's name, and lands in their friend's room.
+   */
+  visit(): Promise<Visit | null>
   leaderboard(
     name: keyof G['leaderboards'] & string,
     options?: {
@@ -154,22 +171,29 @@ export function connect<G extends Game>(
 ): GameClient<G> {
   const base = new URL(options.url ?? globalThis.location.origin)
   const tokens = tokenStorage(options.identity, base)
+  const platform = new Platform(options.platform)
   return {
+    visit: () => platform.visit(),
     async join(room, joinOptions = {}) {
+      const { private: own, code, id, watch } = joinOptions
+      const chosen = own || watch || code !== undefined || id !== undefined
+      const friend = chosen ? null : await platform.follow(room)
       const match = new LiveMatch(
         base,
         tokens,
+        platform,
         options,
         {
           room,
           ...(options.name === undefined ? {} : { name: options.name }),
-          ...(joinOptions.private ? { private: true } : {}),
-          ...(joinOptions.code === undefined ? {} : { code: joinOptions.code }),
-          ...(joinOptions.id === undefined ? {} : { id: joinOptions.id }),
-          ...(joinOptions.watch ? { watch: true } : {}),
+          ...(own ? { private: true } : {}),
+          ...(code === undefined ? {} : { code }),
+          ...(id === undefined ? {} : { id }),
+          ...(friend === null ? {} : { id: friend }),
+          ...(watch ? { watch: true } : {}),
         },
         // Somebody who watches has nobody to move.
-        joinOptions.watch ? undefined : (joinOptions.predict as Predict),
+        watch ? undefined : (joinOptions.predict as Predict),
       )
       await match.start()
       return match as never
@@ -244,6 +268,8 @@ class LiveMatch {
   #events: { key: string; data: unknown }[] = []
   #over = false
   #joined = false
+  /** Of an account. Not stored: the next visit may be somebody else's. */
+  #accountToken: string | null = null
   #lostAt = 0
   #ping: ReturnType<typeof setInterval> | null = null
   #retry: ReturnType<typeof setTimeout> | null = null
@@ -251,6 +277,7 @@ class LiveMatch {
   constructor(
     private readonly base: URL,
     private readonly tokens: TokenStorage,
+    private readonly platform: Platform,
     private readonly options: ConnectOptions,
     private readonly wanted: Omit<Hello, 't' | 'v' | 'token'>,
     private readonly predict: Predict | undefined,
@@ -347,7 +374,13 @@ class LiveMatch {
       this.#socket.send(JSON.stringify(message))
   }
 
-  #open(): Promise<void> {
+  async #open(): Promise<void> {
+    const ticket = await this.platform.ticket(this.#joined)
+    if (this.#over) throw new JoinError('network', 'The match is over.')
+    return this.#connect(ticket)
+  }
+
+  #connect(ticket: string | null): Promise<void> {
     return new Promise((done, fail) => {
       // The address names the version, so a player returns to the process
       // that holds their match while a new one takes everybody else.
@@ -368,11 +401,12 @@ class LiveMatch {
         socket.close()
       }, DEAD_MS)
       socket.onopen = () => {
-        const token = this.tokens.get()
+        const token = this.#accountToken ?? this.tokens.get()
         this.#write({
           t: 'hello',
           v: PROTOCOL_VERSION,
           ...(token ? { token } : {}),
+          ...(ticket ? { ticket } : {}),
           ...this.wanted,
           ...(this.#joined ? { resume: this.id } : {}),
         })
@@ -414,7 +448,10 @@ class LiveMatch {
   #receive(message: ServerMessage): void {
     switch (message.t) {
       case 'welcome':
-        this.tokens.set(message.token)
+        if (message.account) this.#accountToken = message.token
+        else this.tokens.set(message.token)
+        if (!this.wanted.watch)
+          this.platform.entered(message.room.type, message.room.id)
         this.me = message.me
         this.id = message.room.id
         this.code = message.room.code
@@ -459,6 +496,10 @@ class LiveMatch {
         this.#pingSentAt = null
         break
       }
+      case 'award':
+        this.platform.awarded(message.achievement)
+        this.#emit('own:award', message.achievement)
+        break
       case 'draining':
         this.#emit('own:draining', { ms: message.ms })
         break
@@ -543,6 +584,7 @@ class LiveMatch {
     this.connected = false
     this.#stopPing()
     if (this.#retry) clearTimeout(this.#retry)
+    if (this.#joined && !this.wanted.watch) this.platform.left()
     const socket = this.#socket
     this.#socket = null
     // After what was just written has been sent.

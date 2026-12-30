@@ -17,6 +17,15 @@ export function newPlayerId(): string {
   return id
 }
 
+/** The player of an account: the same one in every browser. */
+export function accountPlayerId(secret: string, account: string): string {
+  const hash = createHmac('sha256', secret).update(`account:${account}`)
+  let id = 'p_'
+  for (const byte of hash.digest().subarray(0, 13))
+    id += (byte & 31).toString(32)
+  return id
+}
+
 export function issueToken(secret: string, id: string): string {
   return `${id}.${sign(secret, id)}`
 }

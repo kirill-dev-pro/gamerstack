@@ -2,6 +2,9 @@
 import '@fontsource-variable/gabarito'
 import './play.css'
 
+// In a frame, as in OpenVapor, only the game is there.
+if (window.parent !== window) document.documentElement.classList.add('framed')
+
 const pages = {
   durak: () => import('../../examples/arcade/src/durak/page.ts'),
   race: () => import('../../examples/arcade/src/race/page.ts'),

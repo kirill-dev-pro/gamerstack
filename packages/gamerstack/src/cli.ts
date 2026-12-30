@@ -102,6 +102,14 @@ async function serve(development: boolean): Promise<void> {
     ...(env.GAMERSTACK_STATUS_TOKEN
       ? { statusToken: env.GAMERSTACK_STATUS_TOKEN }
       : {}),
+    ...(env.OPENVAPOR_KEY
+      ? {
+          platform: {
+            key: env.OPENVAPOR_KEY,
+            ...(env.OPENVAPOR_URL ? { url: env.OPENVAPOR_URL } : {}),
+          },
+        }
+      : {}),
     ...(env.DATABASE_URL
       ? {
           database: {

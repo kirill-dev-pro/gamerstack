@@ -2,7 +2,7 @@
 version: 3
 generator:
   name: gamerstack
-  version: 0.4.0
+  version: 0.5.0
 application:
   scripts:
     build: build
@@ -30,6 +30,7 @@ game:
     - kills
     - longestSnake
   data:
+    - career
     - profile
 resources:
   database:
