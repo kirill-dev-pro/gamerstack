@@ -10,6 +10,7 @@ import type { HostLimits, Session } from './host.ts'
 import type { ScoreRow, Store } from './records.ts'
 import type { HistogramSnapshot } from './stats.ts'
 
+import { accepts, ENCODINGS } from './compress.ts'
 import { GameHost } from './host.ts'
 import { LibsqlStore } from './libsql-store.ts'
 import { Platform, type PlatformConfig } from './platform.ts'
@@ -307,7 +308,11 @@ export async function serveGame(
       // A page is no answer to a program that asks for something missing.
       if (/^\/(_gamer|api)\//.test(url.pathname) || !clientDir)
         return new Response('Not found', { status: 404 })
-      return staticFile(clientDir, url.pathname)
+      return staticFile(
+        clientDir,
+        url.pathname,
+        request.headers.get('accept-encoding'),
+      )
     },
     error(error) {
       report(error, 'request')
@@ -447,7 +452,35 @@ async function defaultSecret(production: boolean): Promise<string> {
   return secret
 }
 
-async function staticFile(root: string, pathname: string): Promise<Response> {
+/** The file, or the smaller copy that the build has put beside it. */
+async function fileResponse(
+  path: string,
+  accepted: string | null,
+  headers: Record<string, string>,
+): Promise<Response | null> {
+  const file = Bun.file(path)
+  if (!(await file.exists())) return null
+  const all = { ...headers, vary: 'accept-encoding' }
+  for (const [encoding, ending] of ENCODINGS) {
+    if (!accepts(accepted, encoding)) continue
+    const copy = Bun.file(path + ending)
+    if (await copy.exists())
+      return new Response(copy, {
+        headers: {
+          ...all,
+          'content-type': file.type,
+          'content-encoding': encoding,
+        },
+      })
+  }
+  return new Response(file, { headers: all })
+}
+
+async function staticFile(
+  root: string,
+  pathname: string,
+  accepted: string | null,
+): Promise<Response> {
   let path: string
   try {
     path = normalize(decodeURIComponent(pathname))
@@ -465,24 +498,21 @@ async function staticFile(root: string, pathname: string): Promise<Response> {
     return new Response('Not found', { status: 404 })
   const headers = { 'x-content-type-options': 'nosniff' }
   if (path !== '/' && !path.endsWith('/')) {
-    const file = Bun.file(full)
-    if (await file.exists())
-      return new Response(file, {
-        headers: {
-          ...headers,
-          // Vite puts a hash of the content into every name under /assets.
-          'cache-control': path.startsWith('/assets/')
-            ? 'public, max-age=31536000, immutable'
-            : 'public, max-age=0, must-revalidate',
-        },
-      })
+    const file = await fileResponse(full, accepted, {
+      ...headers,
+      // Vite puts a hash of the content into every name under /assets.
+      'cache-control': path.startsWith('/assets/')
+        ? 'public, max-age=31536000, immutable'
+        : 'public, max-age=0, must-revalidate',
+    })
+    if (file) return file
     // A missing script must not be answered with a page.
     if (/\.[a-z0-9]+$/i.test(path))
       return new Response('Not found', { status: 404 })
   }
-  const page = Bun.file(join(root, 'index.html'))
-  if (!(await page.exists())) return new Response('Not found', { status: 404 })
-  return new Response(page, {
-    headers: { ...headers, 'cache-control': 'no-cache' },
+  const page = await fileResponse(join(root, 'index.html'), accepted, {
+    ...headers,
+    'cache-control': 'no-cache',
   })
+  return page ?? new Response('Not found', { status: 404 })
 }

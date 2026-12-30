@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.6.1] - 2026-12-30
+
+- With `predict`, the own player no longer leaps about on a phone at the start of a
+  match. The first ping was answered while the page built its first picture, and
+  the wait was taken for a slow network for many seconds. The latency is now what
+  most of the last pings needed, and the first ones come quickly.
+- `gamerstack build` puts brotli and gzip copies beside scripts, styles and other
+  text, and the server sends the one the browser reads: about a third of the bytes.
+
 ## [0.6.0] - 2026-12-30
 
 - `OPENVAPOR_KEY` is gone, nobody hands out keys any more. The server signs what it

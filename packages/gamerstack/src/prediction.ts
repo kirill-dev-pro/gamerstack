@@ -180,17 +180,20 @@ export class Predictor {
   /**
    * Moves the clock. `server` is the room's time as the newest messages show
    * it, a way down ago; an input sent now arrives a round trip after that.
+   * `latency` is null while nobody can tell.
    */
-  tell(now: number, server: number, latency: number): void {
+  tell(now: number, server: number, latency: number | null): void {
     const elapsed = Math.max(0, now - this.#toldAt)
     this.#toldAt = now
-    const off = latency - (this.#lead ?? latency)
-    // Slowly, so the own player does not leap when one answer was late.
-    this.#lead =
-      this.#lead === null || Math.abs(off) > PATIENCE_MS
-        ? latency
-        : this.#lead + Math.sign(off) * Math.min(Math.abs(off), elapsed * 0.1)
-    this.#at = server + this.#lead
+    if (latency !== null) {
+      const off = latency - (this.#lead ?? latency)
+      // Slowly, so the own player does not leap when one answer was late.
+      this.#lead =
+        this.#lead === null || Math.abs(off) > PATIENCE_MS
+          ? latency
+          : this.#lead + Math.sign(off) * Math.min(Math.abs(off), elapsed * 0.1)
+    }
+    this.#at = server + (this.#lead ?? 0)
     const fade = Math.exp(-elapsed / GLIDE_MS)
     for (const [key, error] of this.#errors) this.#errors.set(key, error * fade)
   }

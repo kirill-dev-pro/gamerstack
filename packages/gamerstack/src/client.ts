@@ -20,6 +20,7 @@ import { Interpolator } from './interpolation.ts'
 import { applyPatch } from './patch.ts'
 import { Predictor } from './prediction.ts'
 import { PROTOCOL_VERSION } from './protocol.ts'
+import { RoundTrip } from './round-trip.ts'
 import { Platform, type Visit } from './visit.ts'
 
 export type {
@@ -159,7 +160,6 @@ export type GameClient<G extends Game> = {
 }
 
 const TOKEN_KEY = 'gamerstack.player'
-const PING_MS = 2_000
 const DEAD_MS = 8_000
 /** The server keeps the place for 20 seconds. */
 const RETURN_MS = 25_000
@@ -257,7 +257,6 @@ class LiveMatch {
   players: readonly PlayerInfo[] = []
   spectators = 0
   state: object = {}
-  latency: number | null = null
   connected = false
   /** The version that holds the match; null once it has given it away. */
   #release: string | null = null
@@ -271,7 +270,8 @@ class LiveMatch {
   /** Of an account. Not stored: the next visit may be somebody else's. */
   #accountToken: string | null = null
   #lostAt = 0
-  #ping: ReturnType<typeof setInterval> | null = null
+  #ping: ReturnType<typeof setTimeout> | null = null
+  #trip = new RoundTrip()
   #retry: ReturnType<typeof setTimeout> | null = null
 
   constructor(
@@ -301,6 +301,10 @@ class LiveMatch {
     }
   }
 
+  get latency(): number | null {
+    return this.#trip.ms
+  }
+
   sample(): object {
     const now = performance.now()
     const state = this.#interpolator.sample(now) ?? this.state
@@ -320,7 +324,7 @@ class LiveMatch {
   #predicting(now: number): Predictor | null {
     const server = this.#interpolator.clock(now)
     if (!this.#predictor || server === null) return null
-    this.#predictor.tell(now, server, this.latency ?? 0)
+    this.#predictor.tell(now, server, this.latency)
     return this.#predictor
   }
 
@@ -488,11 +492,7 @@ class LiveMatch {
         this.#event(`game:${message.n}`, message.d)
         break
       case 'p': {
-        const measured = performance.now() - message.c
-        this.latency =
-          this.latency === null
-            ? measured
-            : this.latency + (measured - this.latency) * 0.2
+        this.#trip.add(performance.now() - message.c)
         this.#pingSentAt = null
         break
       }
@@ -523,12 +523,15 @@ class LiveMatch {
 
   #startPing(socket: WebSocket): void {
     this.#stopPing()
+    this.#trip.reset()
     const ping = () => {
+      const { hurries } = this.#trip
+      this.#ping = setTimeout(ping, this.#trip.ask())
       const now = performance.now()
+      if (this.#pingSentAt === null || hurries) this.#write({ t: 'p', c: now })
       if (this.#pingSentAt === null) {
         this.#pingSentAt = now
         this.#pingChecks = 0
-        this.#write({ t: 'p', c: now })
         return
       }
       // Timers of a hidden tab run rarely, so time alone proves nothing: the
@@ -540,11 +543,10 @@ class LiveMatch {
     }
     this.#pingSentAt = null
     ping()
-    this.#ping = setInterval(ping, PING_MS)
   }
 
   #stopPing(): void {
-    if (this.#ping) clearInterval(this.#ping)
+    if (this.#ping) clearTimeout(this.#ping)
     this.#ping = null
   }
 

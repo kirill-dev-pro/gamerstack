@@ -17,6 +17,7 @@ test('browser code imports nothing that needs a server', async () => {
     'interpolation',
     'prediction',
     'protocol',
+    'round-trip',
     'visit',
   ]) {
     const source = await read(`packages/gamerstack/src/${file}.ts`)
@@ -32,6 +33,7 @@ test('browser code imports nothing that needs a server', async () => {
         './interpolation.ts',
         './prediction.ts',
         './protocol.ts',
+        './round-trip.ts',
         './visit.ts',
       ]).toContain(from!)
   }

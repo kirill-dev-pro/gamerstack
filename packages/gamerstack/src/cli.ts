@@ -8,6 +8,7 @@ import type { Game } from './game.ts'
 
 import { BLUEPRINT_FILE, gameBlueprint, renderBlueprint } from './blueprint.ts'
 import { runBots } from './bots.ts'
+import { compressFiles } from './compress.ts'
 import { createGame, installSkills } from './create.ts'
 import { publish } from './publish.ts'
 import { serveGame } from './server.ts'
@@ -217,6 +218,9 @@ async function build(): Promise<void> {
   await blueprint(false)
   const vite = await import('vite')
   await vite.build({ build: { outDir: 'dist/client', emptyOutDir: true } })
+  const { before, after } = await compressFiles('dist/client')
+  const kB = (bytes: number) => `${Math.round(bytes / 1_000)} kB`
+  console.log(`[gamerstack] compressed ${kB(before)} of text to ${kB(after)}`)
 }
 
 async function bots(): Promise<void> {

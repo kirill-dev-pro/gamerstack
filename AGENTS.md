@@ -19,6 +19,8 @@ and its milestones are in the Bunderhost repository,
   in browsers: no Bun or Node APIs, no runtime import of server files.
 - `prediction.ts` plays the inputs the server has not heard yet on top of its last
   state. `prediction.test.ts` has a network in it, in time moved by hand.
+- `round-trip.ts` — the latency from pings, without those a busy page saw late.
+- `compress.ts` — the smaller copies that `build` writes and `server.ts` hands out.
 - `blueprint.ts` — the contract the host reads; Bunderhost parses it with its own
   copy of the schema (`src/blueprint/game.ts` there).
 - `telemetry.ts` — reports to Bunderhost. Metric names are a closed list there: a
